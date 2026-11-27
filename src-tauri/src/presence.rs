@@ -113,6 +113,10 @@ fn silo_is_open(state: &AppState, silo: Uuid) -> Result<(), String> {
 /// enough.
 async fn ask(app: &AppHandle, silo: &SiloEntry) -> Result<(), String> {
     let ids = flows::device_key_ids(&silo.path, crate::device_key::KIND);
+    // No key on this phone, a password: that is what is asked, in the app.
+    if ids.is_empty() && flows::has_password(&silo.path) {
+        return crate::password::ask_password(app, silo).await;
+    }
     if ids.is_empty() {
         return Err(
             "This phone has no key for this silo, so it cannot confirm it is you. Add one under Keys."
@@ -157,11 +161,13 @@ pub async fn require(app: &AppHandle, state: &AppState, silo: &SiloEntry) -> Res
     let presence = app.state::<Presence>();
     if presence.fresh(silo.id)
         || crate::create::keyless(silo)
-        || crate::audit::opened_with_recovery_code(silo.id)
+        || crate::audit::opened_with_recovery_code(state, silo.id)
     {
         return Ok(());
     }
-    if flows::device_key_ids(&silo.path, crate::device_key::KIND).is_empty() {
+    if flows::device_key_ids(&silo.path, crate::device_key::KIND).is_empty()
+        && !flows::has_password(&silo.path)
+    {
         return Err(silentsilo_core::coded!(
             "err.confirm_by_unlocking",
             "Confirm it is you first: lock the silo, unlock it again, then try again."

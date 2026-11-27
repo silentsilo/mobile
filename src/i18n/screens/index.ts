@@ -5,6 +5,7 @@ import { silo } from "./silo";
 import { files } from "./files";
 import { passwords } from "./passwords";
 import { activity } from "./activity";
+import { unlockPassword } from "./unlock-password";
 
 /** Every screen's texts. A new screen file is added here. */
 export const SCREENS = [
@@ -15,4 +16,5 @@ export const SCREENS = [
   files,
   passwords,
   activity,
+  unlockPassword,
 ] as const;

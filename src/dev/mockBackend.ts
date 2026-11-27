@@ -128,7 +128,8 @@ let backup = {
   videosAllowed: false,
   folders: [] as string[],
 };
-let phoneKey = joined;
+// `?nophonekey` models a silo this phone opens only with its unlock password.
+let phoneKey = joined && !new URLSearchParams(location.search).has("nophonekey");
 
 // Two silos, so switching between them can be tried: each carries its own
 // settings, which is what the switch has to bring along.
@@ -246,8 +247,39 @@ const handlers: Record<string, Handler> = {
     portable_enrolled: false,
     platform_enrolled: phoneKey,
     keyless: false,
+    password_set: flag("password"),
     silo: joined ? { ...silo, unlocked } : null,
   }),
+  // `?password` models a silo that also has an unlock password; any password
+  // but "wrong" opens it.
+  vault_unlock_with_password: async (args) => {
+    await wait(600);
+    if (String(args.password ?? "") === "wrong") {
+      throw "That password does not open this silo.\u001ferr.password_wrong";
+    }
+    unlocked = true;
+    return { vault_id: silo.id, created_at: 1700049600, revision: 42 };
+  },
+  password_status: () => ({
+    set: flag("password"),
+    created_at: flag("password") ? 1_769_000_000 : null,
+    removable: phoneKey,
+    phone_key: phoneKey,
+  }),
+  password_assess: (args) => {
+    const p = String(args.password ?? "");
+    const words = p.split("-").filter(Boolean).length;
+    return {
+      strength: p.length < 8 ? "refused" : words >= 4 || p.length >= 16 ? "strong" : "weak",
+      malformed: p.trim() !== p,
+    };
+  },
+  password_set: async () => {
+    await wait(600);
+    return null;
+  },
+  password_remove: () => null,
+  password_confirm_answer: () => null,
 
   sftp_probe_host_key: async () => {
     await wait(500);
@@ -257,7 +289,11 @@ const handlers: Record<string, Handler> = {
     await wait(700);
     const c = args.config as { bucket?: string; url?: string; host?: string };
     if ((c.bucket ?? c.url ?? c.host ?? "").includes("empty")) return { vault_id: null, key_labels: [] };
-    return { vault_id: silo.id, key_labels: ["YubiKey 5 NFC", "Office PC"] };
+    return {
+      vault_id: silo.id,
+      key_labels: ["YubiKey 5 NFC", "Office PC"],
+      has_password: flag("password"),
+    };
   },
   vault_join_with_recovery: async (args) => {
     await wait(900);

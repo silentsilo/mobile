@@ -1,4 +1,4 @@
-import { Fingerprint, ScanFace } from "lucide-react";
+import { Fingerprint, RectangleEllipsis, ScanFace } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Offered } from "../api";
 import { formatAppError } from "../shared/errors";
@@ -7,6 +7,7 @@ import { Notice, Sheet } from "../ui/chrome";
 import { isIOS } from "../ui/platform";
 import { RecoveryCodeInput } from "../ui/RecoveryCodeInput";
 import { SecurityKeyWait } from "../ui/SecurityKeyWait";
+import { PasswordField } from "../ui/PasswordField";
 import { haptic } from "../ui/haptics";
 import { t, useLocale } from "../i18n";
 
@@ -19,9 +20,13 @@ export function Unlock({
   shared = [],
   onSentShared,
   onUnlocked,
+  password,
 }: {
   siloName: string;
   autoPrompt: boolean;
+  /** The silo's unlock password: `first` when this phone has no key of its
+   * own, so the password is the way in; `also` beside the key. */
+  password?: "first" | "also";
   shared?: Offered[];
   onSentShared?: () => void;
   onUnlocked: () => void;
@@ -38,6 +43,24 @@ export function Unlock({
   const [keyCount, setKeyCount] = useState(0);
   const [waitingForKey, setWaitingForKey] = useState(false);
   const asked = useRef(false);
+  const [typing, setTyping] = useState(password === "first");
+  const [typed, setTyped] = useState("");
+
+  const unlockWithPassword = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.unlockWithPassword(typed);
+      setTyped("");
+      setTyping(false);
+      haptic("confirm");
+      onUnlocked();
+    } catch (e) {
+      setError(formatAppError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     api.securityKeyCount().then(setKeyCount, () => setKeyCount(0));
@@ -75,7 +98,7 @@ export function Unlock({
   // The prompt starts by itself, except right after "Lock now": someone who
   // just locked the silo does not want it asking to be opened again.
   useEffect(() => {
-    if (asked.current || !autoPrompt) return;
+    if (asked.current || !autoPrompt || password === "first") return;
     asked.current = true;
     void unlock();
   }, [unlock, autoPrompt]);
@@ -133,16 +156,22 @@ export function Unlock({
         </div>
         <div className="spacer" />
         <div className="hero-icon halo">
-          <BiometricIcon size={64} strokeWidth={1.5} />
+          {password === "first" ? (
+            <RectangleEllipsis size={64} strokeWidth={1.5} />
+          ) : (
+            <BiometricIcon size={64} strokeWidth={1.5} />
+          )}
         </div>
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, textAlign: "center" }}>
           <h1 className="title headline">{t("start.locked")}</h1>
           <p className="hint">
             {invalidated
               ? t("start.unlock_hint_invalidated")
-              : busy
-                ? t("start.waiting_biometric")
-                : t("start.unlock_hint")}
+              : password === "first"
+                ? t("unlock.subtitle_password")
+                : busy
+                  ? t("start.waiting_biometric")
+                  : t("start.unlock_hint")}
           </p>
         </div>
         {invalidated && (
@@ -167,10 +196,19 @@ export function Unlock({
             <button className="btn" disabled={busy} onClick={openRecovery}>
               {t("start.use_recovery_code")}
             </button>
+          ) : password === "first" ? (
+            <button className="btn" disabled={busy} onClick={() => setTyping(true)}>
+              {t("start.unlock")}
+            </button>
           ) : (
             <button className="btn" aria-busy={busy && !recovering} disabled={busy} onClick={unlock}>
               {!(busy && !recovering) && <BiometricIcon size={20} aria-hidden />}
               {t("start.unlock")}
+            </button>
+          )}
+          {password === "also" && (
+            <button className="text-btn" disabled={busy} onClick={() => setTyping(true)}>
+              {t("unlock.with_password")}
             </button>
           )}
           {keyCount > 0 && (
@@ -196,6 +234,31 @@ export function Unlock({
         <button className="btn secondary" onClick={() => void api.cancelSecurityKey()}>
           {t("common.cancel")}
         </button>
+      </Sheet>
+
+      <Sheet open={typing && !recovering} onClose={() => setTyping(false)} title={t("unlock.password_label")}>
+        <form
+          style={{ display: "flex", flexDirection: "column", gap: 12 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (typed && !busy) void unlockWithPassword();
+          }}
+        >
+          <PasswordField
+            label={t("unlock.password_label")}
+            value={typed}
+            onChange={setTyped}
+            disabled={busy}
+            autoFocus
+          />
+          {error && <Notice tone="error">{error}</Notice>}
+          <button className="btn" type="submit" aria-busy={busy} disabled={!typed || busy}>
+            {busy ? t("start.unlocking") : t("start.unlock")}
+          </button>
+          <button className="text-btn" type="button" disabled={busy} onClick={openRecovery}>
+            {t("unlock.forgot_password")}
+          </button>
+        </form>
       </Sheet>
 
       <Sheet open={recovering} onClose={() => setRecovering(false)} title={t("start.unlock_code_title")}>

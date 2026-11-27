@@ -91,7 +91,18 @@ export type CloudSignIn = {
   account: { id: string; label: string; freeBytes: number | null; totalBytes: number | null };
 };
 
-export type JoinPreview = { vault_id: string | null; key_labels: string[] };
+export type JoinPreview = { vault_id: string | null; key_labels: string[]; has_password?: boolean };
+
+/** The unlock password on the open silo. */
+export type PasswordStatus = {
+  set: boolean;
+  created_at: number | null;
+  removable: boolean;
+  phone_key: boolean;
+};
+
+/** What the strength check says as a password is typed. */
+export type PasswordAssessment = { strength: "refused" | "weak" | "strong"; malformed: boolean };
 
 /** Measured by doing each operation on the phone, not read from the model. */
 export type DeviceCheck = {
@@ -290,6 +301,19 @@ export const api = {
    * first asks for the fingerprint, unless confirmed in the last minutes. */
   revealPassword: (id: string) => invoke<string>("vault_reveal_password", { id }),
   unlockWithRecovery: (code: string) => invoke<VaultMeta>("vault_unlock_with_recovery", { code }),
+  unlockWithPassword: (password: string) =>
+    invoke<VaultMeta>("vault_unlock_with_password", { password }),
+  joinWithPassword: (config: StoreConfigInput, password: string, name: string) =>
+    invoke<VaultMeta>("vault_join_with_password", { config, password, name }),
+  passwordStatus: () => invoke<PasswordStatus>("password_status"),
+  passwordAssess: (password: string) => invoke<PasswordAssessment>("password_assess", { password }),
+  /** A change asks for the current password, or this phone's key, first. */
+  passwordSet: (password: string, confirmedWeak: boolean) =>
+    invoke<void>("password_set", { password, confirmedWeak }),
+  passwordRemove: () => invoke<void>("password_remove"),
+  /** The answer to a `password-confirm` question; null cancels. */
+  passwordConfirmAnswer: (id: number, password: string | null) =>
+    invoke<void>("password_confirm_answer", { id, password }),
   /** The key's PIN, when it has one, is asked in Android's own dialog. */
   unlockWithSecurityKey: () => invoke<VaultMeta>("vault_unlock_with_security_key"),
   securityKeyStatus: () => invoke<SecurityKeyStatus>("security_key_status"),

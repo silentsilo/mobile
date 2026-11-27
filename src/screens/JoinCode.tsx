@@ -8,6 +8,7 @@ import { siloNameFromStorage } from "../shared/folderName";
 import { Field, Notice, Sheet, StepBar, useToast } from "../ui/chrome";
 import { RecoveryCodeInput } from "../ui/RecoveryCodeInput";
 import { SecurityKeyWait } from "../ui/SecurityKeyWait";
+import { PasswordField } from "../ui/PasswordField";
 import { t, useLocale } from "../i18n";
 
 export function JoinCode({
@@ -19,10 +20,15 @@ export function JoinCode({
   config: StoreConfigInput;
   preview: JoinPreview;
   onBack: () => void;
-  onJoined: () => void;
+  /** `true` when joined with the unlock password: the phone's key is then
+   * offered, not required. */
+  onJoined: (withPassword: boolean) => void;
 }) {
   useLocale();
   const [code, setCode] = useState("");
+  // With an unlock password in storage, that is the way in offered first.
+  const [usePassword, setUsePassword] = useState(preview.has_password === true);
+  const [password, setPassword] = useState("");
   // The folder the silo is in, which is usually its name; as on desktop.
   const [name, setName] = useState(
     () => siloNameFromStorage(config as { kind: string } & Record<string, unknown>) || t("start.default_name"),
@@ -66,7 +72,7 @@ export function JoinCode({
         await api.setBusy(false).catch(() => {});
       }
       setWaitingForKey(false);
-      onJoined();
+      onJoined(false);
     } catch (e) {
       setWaitingForKey(false);
       if (e !== "Cancelled") setError(formatAppError(e));
@@ -88,11 +94,15 @@ export function JoinCode({
     try {
       await api.setBusy(true).catch(() => {});
       try {
-        await api.joinWithRecovery(config, code, name.trim() || t("start.default_name"));
+        if (usePassword) {
+          await api.joinWithPassword(config, password, name.trim() || t("start.default_name"));
+        } else {
+          await api.joinWithRecovery(config, code, name.trim() || t("start.default_name"));
+        }
       } finally {
         await api.setBusy(false).catch(() => {});
       }
-      onJoined();
+      onJoined(usePassword);
     } catch (e) {
       setError(formatAppError(e));
     } finally {
@@ -111,11 +121,30 @@ export function JoinCode({
             <p className="hint small">{t("start.join_code_keys", { keys: preview.key_labels.join(", ") })}</p>
           )}
         </div>
-        <RecoveryCodeInput value={code} onChange={setCode} disabled={busy} autoFocus />
-        <button className="btn secondary" onClick={paste} disabled={busy}>
-          <ClipboardPaste size={20} />
-          {t("start.paste")}
-        </button>
+        {usePassword ? (
+          <Field label={t("unlock.password_label")}>
+            <PasswordField
+              label={t("unlock.password_label")}
+              value={password}
+              onChange={setPassword}
+              disabled={busy}
+              autoFocus
+            />
+          </Field>
+        ) : (
+          <>
+            <RecoveryCodeInput value={code} onChange={setCode} disabled={busy} autoFocus />
+            <button className="btn secondary" onClick={paste} disabled={busy}>
+              <ClipboardPaste size={20} />
+              {t("start.paste")}
+            </button>
+          </>
+        )}
+        {preview.has_password && (
+          <button className="text-btn" style={{ alignSelf: "center" }} disabled={busy} onClick={() => setUsePassword(!usePassword)}>
+            {usePassword ? t("unlock.forgot_password") : t("start.join_use_password")}
+          </button>
+        )}
         <Field label={t("start.join_name_label")}>
           <div className="input">
             <input value={name} onChange={(e) => setName(e.target.value)} />
@@ -124,7 +153,7 @@ export function JoinCode({
         {error && <Notice tone="error">{error}</Notice>}
         {busy && progressLine}
         <div className="spacer" />
-        <button className="btn" aria-busy={busy} disabled={!isComplete(code) || busy} onClick={join}>
+        <button className="btn" aria-busy={busy} disabled={(usePassword ? !password : !isComplete(code)) || busy} onClick={join}>
           {busy ? t("start.joining") : t("start.continue")}
         </button>
         {preview.key_labels.length > 0 && (

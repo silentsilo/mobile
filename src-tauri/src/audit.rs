@@ -10,7 +10,7 @@
 //! (`autofill::with_front_silo_logged`). Not yet: which login autofill or a
 //! passkey hands over.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use silentsilo_app::{AppState, Host};
@@ -42,23 +42,19 @@ pub fn record(app: &AppHandle, event: Event) -> Result<(), String> {
 /// event the silo records while open carries it as `via`, as on desktop.
 static UNLOCKED_WITH: Mutex<Option<HashMap<Uuid, String>>> = Mutex::new(None);
 
-/// Silos open in a session the recovery code opened, kept apart from the
-/// names above: a key can be labelled anything, "recovery code" included.
-static OPENED_BY_CODE: Mutex<Option<HashSet<Uuid>>> = Mutex::new(None);
-
 /// What the log calls this phone's own key.
 pub const VIA_PHONE_KEY: &str = "phone key";
 /// What the log calls an unlock with the recovery code.
-pub const VIA_RECOVERY_CODE: &str = "recovery code";
+pub const VIA_RECOVERY_CODE: &str = silentsilo_app::VIA_RECOVERY_CODE;
+/// What the log calls an unlock with the unlock password.
+pub const VIA_PASSWORD: &str = silentsilo_app::VIA_PASSWORD;
 
 /// Set where a session opens: `None` for one opened without a key the log
 /// can name (a new silo, a join), so an earlier session's key never sticks.
+/// How the session was opened, which decides what a change asks for, is
+/// core's (`silentsilo_app::Unlocked`), kept apart from this name: a key
+/// can be labelled anything, "recovery code" included.
 pub fn set_unlocked_with(id: Uuid, via: Option<String>) {
-    if let Ok(mut opened) = OPENED_BY_CODE.lock()
-        && let Some(opened) = opened.as_mut()
-    {
-        opened.remove(&id);
-    }
     let Ok(mut map) = UNLOCKED_WITH.lock() else {
         return;
     };
@@ -74,22 +70,23 @@ fn unlocked_with(id: Uuid) -> Option<String> {
 }
 
 /// Marks silo `id` as opened by the recovery code, after the session opened.
-pub fn set_unlocked_with_code(id: Uuid) {
+pub fn set_unlocked_with_code(state: &silentsilo_app::AppState, id: Uuid) {
     set_unlocked_with(id, Some(VIA_RECOVERY_CODE.into()));
-    if let Ok(mut opened) = OPENED_BY_CODE.lock() {
-        opened.get_or_insert_with(HashSet::new).insert(id);
-    }
+    state.set_unlocked(id, silentsilo_app::Unlocked::RecoveryCode);
+}
+
+/// Marks silo `id` as opened by the unlock password, after the session
+/// opened.
+pub fn set_unlocked_with_password(state: &silentsilo_app::AppState, id: Uuid) {
+    set_unlocked_with(id, Some(VIA_PASSWORD.into()));
+    state.set_unlocked(id, silentsilo_app::Unlocked::Password);
 }
 
 /// Whether silo `id` is open in a session the recovery code opened. That is
 /// the way back in when the phone's key is lost, so it is not asked for the
 /// key again, as on desktop.
-pub fn opened_with_recovery_code(id: Uuid) -> bool {
-    OPENED_BY_CODE
-        .lock()
-        .ok()
-        .and_then(|opened| opened.as_ref().map(|o| o.contains(&id)))
-        .unwrap_or(false)
+pub fn opened_with_recovery_code(state: &silentsilo_app::AppState, id: Uuid) -> bool {
+    state.unlocked(id) == silentsilo_app::Unlocked::RecoveryCode
 }
 
 /// A security key as the log names it: its label, or its slot.

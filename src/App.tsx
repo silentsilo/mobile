@@ -38,6 +38,8 @@ import { forgetVerified, keepVerified } from "./ui/reverify";
 import { useWide } from "./ui/useWide";
 import { PullToRefresh } from "./ui/PullToRefresh";
 import { syncSay } from "./ui/syncSay";
+import { PasswordConfirm } from "./ui/PasswordConfirm";
+import { PasswordStep } from "./screens/PasswordStep";
 
 type Phase =
   | { at: "loading" }
@@ -46,12 +48,13 @@ type Phase =
   | { at: "welcome" }
   | { at: "join-storage" }
   | { at: "join-code"; config: StoreConfigInput; preview: JoinPreview }
-  | { at: "join-key" }
+  | { at: "join-key"; optional?: boolean }
   | { at: "create-name" }
   | { at: "create-key" }
+  | { at: "create-password" }
   | { at: "create-recovery"; made: boolean }
   | { at: "create-storage" }
-  | { at: "locked"; siloName: string; autoPrompt: boolean }
+  | { at: "locked"; siloName: string; autoPrompt: boolean; password?: "first" | "also" }
   | { at: "rekey" }
   | { at: "open"; siloId: string; siloName: string };
 
@@ -59,9 +62,16 @@ type Phase =
 // goes back to the last join step rather than to the unlock screen.
 function phaseFor(boot: Bootstrap, autoPrompt = true): Phase {
   if (!boot.silo) return { at: "welcome" };
-  if (!boot.platform_enrolled && !boot.locked) return { at: "join-key" };
+  // A silo with an unlock password opens without this phone's key: the key
+  // is offered once after a join, not insisted on.
+  if (!boot.platform_enrolled && !boot.password_set && !boot.locked) return { at: "join-key" };
   return boot.locked
-    ? { at: "locked", siloName: boot.silo.name, autoPrompt }
+    ? {
+        at: "locked",
+        siloName: boot.silo.name,
+        autoPrompt,
+        password: boot.password_set ? (boot.platform_enrolled ? "also" : "first") : undefined,
+      }
     : { at: "open", siloId: boot.silo.id, siloName: boot.silo.name };
 }
 
@@ -183,6 +193,7 @@ export default function App() {
   return (
     <ToastProvider>
       <RecoveryCodeKeeper open={open}>{render()}</RecoveryCodeKeeper>
+      <PasswordConfirm />
     </ToastProvider>
   );
 
@@ -225,7 +236,24 @@ export default function App() {
       case "create-name":
         return <CreateSilo onBack={() => void refresh()} onCreated={() => setPhase({ at: "create-key" })} />;
       case "create-key":
-        return <JoinKey step={2} of={4} onBack={() => void refresh()} onDone={() => setPhase({ at: "create-recovery", made: false })} />;
+        return (
+          <JoinKey
+            step={2}
+            of={4}
+            onBack={() => void refresh()}
+            onDone={() => setPhase({ at: "create-recovery", made: false })}
+            onPassword={() => setPhase({ at: "create-password" })}
+          />
+        );
+      case "create-password":
+        return (
+          <PasswordStep
+            step={2}
+            of={4}
+            onBack={() => setPhase({ at: "create-key" })}
+            onDone={() => setPhase({ at: "create-recovery", made: false })}
+          />
+        );
       case "create-recovery":
         return (
           <CreateRecovery
@@ -244,11 +272,17 @@ export default function App() {
             config={phase.config}
             preview={phase.preview}
             onBack={() => setPhase({ at: "join-storage" })}
-            onJoined={() => setPhase({ at: "join-key" })}
+            onJoined={(withPassword) => setPhase({ at: "join-key", optional: withPassword })}
           />
         );
       case "join-key":
-        return <JoinKey onBack={() => void refresh()} onDone={() => void refresh()} />;
+        return (
+          <JoinKey
+            optional={phase.optional}
+            onBack={() => void refresh()}
+            onDone={() => void refresh()}
+          />
+        );
       case "rekey":
         return <JoinKey rekey onBack={() => void refresh()} onDone={() => void refresh()} />;
       case "locked":
@@ -257,6 +291,7 @@ export default function App() {
             key={String(phase.autoPrompt)}
             siloName={phase.siloName}
             autoPrompt={phase.autoPrompt}
+            password={phase.password}
             shared={shared}
             onSentShared={() => setShared([])}
             onUnlocked={() => void refresh()}

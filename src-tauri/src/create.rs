@@ -91,6 +91,7 @@ pub async fn silo_create(
 /// and code went missing, and the device secret alone must not open it.
 pub(crate) fn keyless(silo: &SiloEntry) -> bool {
     !silentsilo_vault::is_fido_enrolled(&silo.path)
+        && !silentsilo_app::flows::has_password(&silo.path)
         && silentsilo_vault::load_recovery_envelope(&silo.path).is_err()
         && silentsilo_vault::load_credentials(silo.id).is_ok()
         && silentsilo_vault::load_targets(silo.id).is_empty()

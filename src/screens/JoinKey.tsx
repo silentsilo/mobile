@@ -18,12 +18,18 @@ export function JoinKey({
   step = 3,
   of = 3,
   rekey = false,
+  optional = false,
+  onPassword,
 }: {
   onBack: () => void;
   onDone: () => void;
   step?: number;
   of?: number;
   rekey?: boolean;
+  /** The silo opens with its password: the key can be left for later. */
+  optional?: boolean;
+  /** Making a silo: an unlock password instead of the key. */
+  onPassword?: () => void;
 }) {
   useLocale();
   const [label, setLabel] = useState("");
@@ -90,6 +96,19 @@ export function JoinKey({
         {rekey && (
           <button className="btn secondary" disabled={busy} onClick={onBack}>
             {t("start.not_now")}
+          </button>
+        )}
+        {optional && (
+          <>
+            <p className="hint small">{t("start.key_skip_password")}</p>
+            <button className="btn secondary" disabled={busy} onClick={onDone}>
+              {t("start.not_now")}
+            </button>
+          </>
+        )}
+        {onPassword && (
+          <button className="text-btn" style={{ alignSelf: "center" }} disabled={busy} onClick={onPassword}>
+            {t("start.use_password_instead")}
           </button>
         )}
       </div>

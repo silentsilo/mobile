@@ -1,7 +1,9 @@
-import { EllipsisVertical, KeyRound, ScanFace, Smartphone } from "lucide-react";
+import { ChevronRight, EllipsisVertical, KeyRound, RectangleEllipsis, ScanFace, Smartphone } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, type SyncStatus } from "../api";
+import { api, type PasswordStatus, type SyncStatus } from "../api";
+import { PasswordStep } from "./PasswordStep";
 import { formatAppError } from "../shared/errors";
+import { formatDay } from "../shared/format";
 import type { SecurityKeyInfo } from "../shared/types";
 import { Field, Notice, Sheet, Skeleton, TopBar } from "../ui/chrome";
 import { SecurityKeyWait } from "../ui/SecurityKeyWait";
@@ -28,6 +30,16 @@ export function Keys({ sync, onBack }: { sync: SyncStatus | null; onBack: () => 
   const [chosen, setChosen] = useState<SecurityKeyInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The unlock password: its state, the page that sets it, and removal.
+  const [password, setPassword] = useState<PasswordStatus | null>(null);
+  const [editingPassword, setEditingPassword] = useState(false);
+  const [removingPassword, setRemovingPassword] = useState(false);
+  const [passwordMenu, setPasswordMenu] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const loadPassword = useCallback(() => {
+    api.passwordStatus().then(setPassword, () => setPassword(null));
+  }, []);
+  useEffect(() => loadPassword(), [loadPassword]);
   // Adding a security key: its name, then the key. A PIN, when the key has
   // one, is asked in Android's own dialog.
   const [adding, setAdding] = useState<"name" | "key" | null>(null);
@@ -78,6 +90,47 @@ export function Keys({ sync, onBack }: { sync: SyncStatus | null; onBack: () => 
     else setAdding(null);
   };
 
+  if (editingPassword) {
+    return (
+      <PasswordStep
+        onBack={() => setEditingPassword(false)}
+        onDone={() => {
+          setEditingPassword(false);
+          loadPassword();
+        }}
+      />
+    );
+  }
+
+  const removePassword = async () => {
+    setBusy(true);
+    setPasswordError(null);
+    try {
+      await api.passwordRemove();
+      setRemovingPassword(false);
+      loadPassword();
+    } catch (e) {
+      setPasswordError(formatAppError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addPhoneKey = async () => {
+    setBusy(true);
+    setPasswordError(null);
+    try {
+      const name = await api.deviceName().catch(() => "");
+      await api.enrollDeviceKey(name || t("start.key_default_label"));
+      loadPassword();
+      haptic("confirm");
+    } catch (e) {
+      setPasswordError(formatAppError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="screen">
       <TopBar onBack={onBack} backLabel={t("silo.tab_name")} />
@@ -124,7 +177,94 @@ export function Keys({ sync, onBack }: { sync: SyncStatus | null; onBack: () => 
         >
           {t("silo.key_add")}
         </button>
+        {password && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingTop: 6 }}>
+            <div className="panel">
+              <button
+                className="row"
+                style={{ minHeight: 72, paddingRight: 6, width: "100%", textAlign: "left" }}
+                disabled={busy}
+                onClick={() => {
+                  setPasswordError(null);
+                  if (password.set) setPasswordMenu(true);
+                  else setEditingPassword(true);
+                }}
+              >
+                <span className="tile">
+                  <RectangleEllipsis size={20} />
+                </span>
+                <span className="row-text" style={{ gap: 3 }}>
+                  <span className="row-title">{t("settings.password_title")}</span>
+                  <span className="row-sub">
+                    {password.set && password.created_at
+                      ? t("settings.password_set_on", { date: formatDay(password.created_at) })
+                      : t("settings.password_add")}
+                  </span>
+                </span>
+                <span className="icon-btn" aria-hidden>
+                  {password.set ? <EllipsisVertical size={20} /> : <ChevronRight size={20} />}
+                </span>
+              </button>
+            </div>
+            {password.set && !password.phone_key && (
+              <p className="hint small" style={{ padding: "0 4px" }}>
+                {t("start.key_skip_password")}
+              </p>
+            )}
+            {passwordError && <Notice tone="error">{passwordError}</Notice>}
+          </div>
+        )}
       </div>
+
+      <Sheet open={passwordMenu} onClose={() => setPasswordMenu(false)} title={t("settings.password_title")}>
+        <button
+          className="btn secondary"
+          disabled={busy}
+          onClick={() => {
+            setPasswordMenu(false);
+            setEditingPassword(true);
+          }}
+        >
+          {t("settings.password_change")}
+        </button>
+        {password && !password.phone_key && (
+          <button
+            className="btn secondary"
+            disabled={busy}
+            onClick={() => {
+              setPasswordMenu(false);
+              void addPhoneKey();
+            }}
+          >
+            {t("start.key_create")}
+          </button>
+        )}
+        {password?.removable ? (
+          <button
+            className="btn danger"
+            disabled={busy}
+            onClick={() => {
+              setPasswordMenu(false);
+              setRemovingPassword(true);
+            }}
+          >
+            {t("settings.password_remove")}
+          </button>
+        ) : (
+          <p className="hint small">{t("settings.password_last_way")}</p>
+        )}
+      </Sheet>
+
+      <Sheet open={removingPassword} onClose={() => setRemovingPassword(false)} title={t("settings.password_remove_title")}>
+        <p className="hint">{t("settings.password_remove_body")}</p>
+        {passwordError && <Notice tone="error">{passwordError}</Notice>}
+        <button className="btn danger" aria-busy={busy} disabled={busy} onClick={() => void removePassword()}>
+          {t("settings.password_remove")}
+        </button>
+        <button className="btn secondary" disabled={busy} onClick={() => setRemovingPassword(false)}>
+          {t("common.cancel")}
+        </button>
+      </Sheet>
 
       <Sheet open={adding !== null} onClose={closeAdding} title={t("silo.key_add_title")}>
         {adding === "name" && (

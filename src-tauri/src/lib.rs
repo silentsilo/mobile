@@ -20,6 +20,7 @@ mod keychain;
 mod manage;
 #[cfg(target_os = "android")]
 mod passkeys;
+mod password;
 mod paths;
 mod presence;
 mod pwned;
@@ -46,6 +47,7 @@ pub fn run() {
         .manage(background::PassCancel::default())
         .manage(commands::SyncWake::default())
         .manage(presence::Presence::default())
+        .manage(password::PasswordAsk::default())
         .manage(cloud::SignInSlot::default())
         .register_asynchronous_uri_scheme_protocol("silo", |ctx, request, responder| {
             commands::serve_file(ctx.app_handle().clone(), request, responder)
@@ -136,6 +138,13 @@ pub fn run() {
             presence::vault_reverify,
             commands::vault_reveal_password,
             commands::vault_unlock_with_recovery,
+            password::password_confirm_answer,
+            password::password_status,
+            password::password_assess,
+            password::password_set,
+            password::password_remove,
+            password::vault_unlock_with_password,
+            password::vault_join_with_password,
             commands::vault_lock,
             commands::vault_read_passwords,
             commands::vault_upsert_password,

@@ -94,6 +94,8 @@ pub struct Bootstrap {
     /// Made on this phone and left before its first key: nothing but the
     /// device secret opens it (`silo_resume_new`).
     keyless: bool,
+    /// The silo has an unlock password on this phone.
+    password_set: bool,
     silo: Option<SiloView>,
 }
 
@@ -135,6 +137,7 @@ pub fn app_bootstrap(app: AppHandle, state: State<AppState>) -> Result<Bootstrap
         portable_enrolled: false,
         platform_enrolled,
         keyless: silo.as_ref().is_some_and(crate::create::keyless),
+        password_set: silo.as_ref().is_some_and(|s| flows::has_password(&s.path)),
         silo: silo.map(|s| SiloView {
             id: s.id.to_string(),
             name: s.name.clone(),
@@ -157,6 +160,8 @@ pub async fn sftp_probe_host_key(host: String, port: u16) -> Result<String, Stri
 pub struct JoinPreview {
     vault_id: Option<String>,
     key_labels: Vec<String>,
+    /// The silo has an unlock password in storage.
+    has_password: bool,
 }
 
 #[tauri::command]
@@ -174,9 +179,16 @@ pub async fn vault_preview_join(config: StoreConfigInput) -> Result<JoinPreview,
         .into_iter()
         .map(|k| k.label)
         .collect();
+    let has_password = matches!(
+        silentsilo_sync::unlock_password::fetch_password_envelope(&*store).await,
+        Ok(silentsilo_sync::unlock_password::StoredPassword::Envelope(
+            _
+        ))
+    );
     Ok(JoinPreview {
         vault_id: Some(manifest.vault_id.to_string()),
         key_labels,
+        has_password,
     })
 }
 
@@ -421,6 +433,7 @@ pub async fn vault_unlock(app: AppHandle, state: State<'_, AppState>) -> Result<
         .and_then(|b| b.try_into().ok())
         .ok_or_else(|| "The phone returned an unreadable key.".to_string())?;
     let root = silo.path.clone();
+    let unlocked_credential = unlocked.credential_id.clone();
     let (session, meta) = tauri::async_runtime::spawn_blocking(move || {
         flows::open_with_device_key(root, &unlocked.credential_id, &wrap_key, silo.id)
     })
@@ -430,6 +443,10 @@ pub async fn vault_unlock(app: AppHandle, state: State<'_, AppState>) -> Result<
     wake_sync(&app, [silo.id]);
     app.state::<crate::presence::Presence>().opened(silo.id);
     crate::audit::set_unlocked_with(silo.id, Some(crate::audit::VIA_PHONE_KEY.into()));
+    state.set_unlocked(
+        silo.id,
+        silentsilo_app::Unlocked::Key(unlocked_credential.clone()),
+    );
     crate::audit::start_by_default_off_thread(&app, silo.id).await;
     crate::audit::record_off_thread(
         &app,
@@ -458,7 +475,7 @@ pub async fn vault_unlock_with_recovery(
     state.open_session(&host(&app), silo.id, session)?;
     wake_sync(&app, [silo.id]);
     app.state::<crate::presence::Presence>().opened(silo.id);
-    crate::audit::set_unlocked_with_code(silo.id);
+    crate::audit::set_unlocked_with_code(&state, silo.id);
     crate::audit::start_by_default_off_thread(&app, silo.id).await;
     crate::audit::record_off_thread(
         &app,

@@ -83,6 +83,8 @@ export type Bootstrap = {
   platform_enrolled: boolean;
   /** Mobile: a silo made here and left before its first key. */
   keyless?: boolean;
+  /** The silo has an unlock password on this phone. Absent before 1.5. */
+  password_set?: boolean;
   /** The silo currently open. Null means show the picker. */
   silo: Silo | null;
 };
