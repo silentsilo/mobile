@@ -27,7 +27,7 @@ import { Silo } from "./screens/Silo";
 import { Unlock } from "./screens/Unlock";
 import { Welcome } from "./screens/Welcome";
 import { formatAppError } from "./shared/errors";
-import { t, useLocale } from "./i18n";
+import { t, useLocale, type Key } from "./i18n";
 import type { Bootstrap, CredentialType, FileEntry, PasswordEntry } from "./shared/types";
 import icon from "./assets/icon.svg";
 import { EmptyState, Notice, ToastProvider, useToast } from "./ui/chrome";
@@ -54,7 +54,7 @@ type Phase =
   | { at: "create-password" }
   | { at: "create-recovery"; made: boolean }
   | { at: "create-storage" }
-  | { at: "locked"; siloName: string; autoPrompt: boolean; password?: "first" | "also" }
+  | { at: "locked"; siloName: string; autoPrompt: boolean; password?: "first" | "also"; sends?: boolean }
   | { at: "rekey" }
   | { at: "open"; siloId: string; siloName: string };
 
@@ -71,6 +71,7 @@ function phaseFor(boot: Bootstrap, autoPrompt = true): Phase {
         siloName: boot.silo.name,
         autoPrompt,
         password: boot.password_set ? (boot.platform_enrolled ? "also" : "first") : undefined,
+        sends: boot.backup_sender,
       }
     : { at: "open", siloId: boot.silo.id, siloName: boot.silo.name };
 }
@@ -84,6 +85,9 @@ export default function App() {
   // "Not now" means not now, and an enrolment that did not take should not
   // put the same screen back.
   const rekeyAsked = useRef(false);
+  // What a sync did to the unlock password because of another device, said
+  // until it is read.
+  const [passwordNotice, setPasswordNotice] = useState<Key | null>(null);
 
   const takeShared = useCallback(() => {
     // Added to what is waiting, each once: iOS offers again what was taken
@@ -129,6 +133,16 @@ export default function App() {
       setPhase({ at: "failed", message: formatAppError(e) });
     }
   }, []);
+
+  // Said on screen, and the silo routed again: with the password gone and
+  // no key of its own, the phone goes to adding its key.
+  const onPasswordChange = useCallback(
+    (notice: Key) => {
+      setPasswordNotice(notice);
+      void refresh(false);
+    },
+    [refresh],
+  );
 
   // Before anything else: a phone that cannot hold a silo key should say so
   // here, not halfway through setting one up.
@@ -272,15 +286,19 @@ export default function App() {
             config={phase.config}
             preview={phase.preview}
             onBack={() => setPhase({ at: "join-storage" })}
-            onJoined={(withPassword) => setPhase({ at: "join-key", optional: withPassword })}
+            onJoined={(optional) => setPhase({ at: "join-key", optional })}
           />
         );
       case "join-key":
         return (
           <JoinKey
             optional={phase.optional}
+            notice={passwordNotice ? t(passwordNotice) : undefined}
             onBack={() => void refresh()}
-            onDone={() => void refresh()}
+            onDone={() => {
+              setPasswordNotice(null);
+              void refresh();
+            }}
           />
         );
       case "rekey":
@@ -292,6 +310,7 @@ export default function App() {
             siloName={phase.siloName}
             autoPrompt={phase.autoPrompt}
             password={phase.password}
+            sends={phase.sends}
             shared={shared}
             onSentShared={() => setShared([])}
             onUnlocked={() => void refresh()}
@@ -307,6 +326,9 @@ export default function App() {
             key={phase.siloId}
             siloId={phase.siloId}
             siloName={phase.siloName}
+            passwordNotice={passwordNotice}
+            onPasswordChange={onPasswordChange}
+            onNoticeRead={() => setPasswordNotice(null)}
             onLocked={() => {
               // A lock ends every confirmation of a protected entry.
               forgetVerified();
@@ -352,7 +374,21 @@ type Detail =
   | { at: "devices" }
   | { at: "storage" };
 
-function OpenSilo({ siloId, siloName, onLocked }: { siloId: string; siloName: string; onLocked: () => void }) {
+function OpenSilo({
+  siloId,
+  siloName,
+  onLocked,
+  passwordNotice,
+  onPasswordChange,
+  onNoticeRead,
+}: {
+  siloId: string;
+  siloName: string;
+  onLocked: () => void;
+  passwordNotice: Key | null;
+  onPasswordChange: (notice: Key) => void;
+  onNoticeRead: () => void;
+}) {
   const [sync, setSync] = useState<SyncStatus | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -368,8 +404,8 @@ function OpenSilo({ siloId, siloName, onLocked }: { siloId: string; siloName: st
   }, [refreshSync]);
 
   return (
-    <SyncActivityProvider siloId={siloId} onReport={refreshSync} onChanged={changed}>
-      <OpenSiloScreens siloId={siloId} siloName={siloName} onLocked={onLocked} sync={sync} reloadKey={reloadKey} refreshSync={refreshSync} changed={changed} />
+    <SyncActivityProvider siloId={siloId} onReport={refreshSync} onChanged={changed} onPassword={onPasswordChange}>
+      <OpenSiloScreens siloId={siloId} siloName={siloName} onLocked={onLocked} sync={sync} reloadKey={reloadKey} refreshSync={refreshSync} changed={changed} passwordNotice={passwordNotice} onNoticeRead={onNoticeRead} />
     </SyncActivityProvider>
   );
 }
@@ -382,6 +418,8 @@ function OpenSiloScreens({
   reloadKey,
   refreshSync,
   changed,
+  passwordNotice,
+  onNoticeRead,
 }: {
   siloId: string;
   siloName: string;
@@ -390,6 +428,8 @@ function OpenSiloScreens({
   reloadKey: number;
   refreshSync: () => void;
   changed: () => void;
+  passwordNotice: Key | null;
+  onNoticeRead: () => void;
 }) {
   useLocale();
   const [tab, setTab] = useState<Tab>("passwords");
@@ -513,6 +553,25 @@ function OpenSiloScreens({
       {leftOut && (
         <Notice tone="warning" style={{ margin: "10px 16px 0" }}>
           <strong>{t("start.left_out_title")}</strong> {t("start.left_out_body")}
+        </Notice>
+      )}
+      {passwordNotice && (
+        <Notice tone="warning" style={{ margin: "10px 16px 0" }}>
+          {t(passwordNotice)}
+          <span style={{ display: "flex", gap: 16, marginTop: 6 }}>
+            <button
+              className="text-btn"
+              onClick={() => {
+                onNoticeRead();
+                setDetail({ at: "keys" });
+              }}
+            >
+              {t("silo.row_keys")}
+            </button>
+            <button className="text-btn" onClick={onNoticeRead}>
+              {t("common.close")}
+            </button>
+          </span>
         </Notice>
       )}
       {tab === "passwords" && (

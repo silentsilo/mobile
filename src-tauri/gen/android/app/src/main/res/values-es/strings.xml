@@ -34,6 +34,8 @@
     <string name="passkey_choose_for">Elige una llave de acceso para %1$s</string>
     <string name="phonekey_changed">Las huellas o las caras de este teléfono cambiaron, así que su llave del silo dejó de funcionar. Abre el silo con tu código de recuperación y vuelve a añadir este teléfono.</string>
     <string name="phonekey_absent">Este teléfono no tiene ninguna llave para este silo.</string>
+    <string name="phonekey_needed_row">SilentSilo: añade primero la llave de este teléfono</string>
+    <string name="phonekey_needed">Añade la llave de este teléfono en Llaves, en SilentSilo. La contraseña de desbloqueo no sirve para autocompletar ni para las llaves de acceso.</string>
     <string name="pin_title">PIN de la llave de seguridad</string>
     <string name="pin_message">Una llave de seguridad con PIN lo necesita para abrir el silo, como en tu ordenador. Solo va a la llave y no se guarda.</string>
     <string name="pin_continue">Continuar</string>

@@ -47,7 +47,13 @@ export function PhoneBackup({ onBack }: { onBack: () => void }) {
   const [waiting, setWaiting] = useState<number | null>(null);
   // Said before Android asks for access, the first time each kind is turned on.
   const [disclosing, setDisclosing] = useState<"photos" | "videos" | "contacts" | null>(null);
+  // Backup sends with this phone's own key: a silo opened with its password
+  // alone has none to send with.
+  const [noPhoneKey, setNoPhoneKey] = useState(false);
   const toast = useToast();
+  useEffect(() => {
+    api.phoneKeyState().then((key) => setNoPhoneKey(!key.enrolled), () => setNoPhoneKey(false));
+  }, []);
 
   const load = useCallback(() => {
     api.backupStatus().then(setStatus, (e) => setError(formatAppError(e)));
@@ -181,6 +187,7 @@ export function PhoneBackup({ onBack }: { onBack: () => void }) {
           <h1 className="title">{t("files.backup_title")}</h1>
           <p className="hint">{t("files.backup_intro", { folder: BACKUP_FOLDER })}</p>
         </div>
+        {noPhoneKey && <Notice tone="warning">{t("err.backup_needs_phone_key")}</Notice>}
         {error && <Notice tone="error">{error}</Notice>}
         {!status && !error && <Skeleton avatar={false} rows={3} />}
         {status && (

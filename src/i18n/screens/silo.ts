@@ -907,6 +907,18 @@ export const silo = {
     "pt-BR": "Deixe os sites no seu navegador salvarem chaves de acesso neste silo e entrarem com elas. Escolha o SilentSilo para chaves de acesso nas configurações do Android.",
     pl: "Pozwól stronom w przeglądarce zapisywać klucze dostępu w tym silosie i logować się nimi. Wybierz SilentSilo dla kluczy dostępu w ustawieniach Androida.",
   },
+  "silo.needs_phone_key": {
+    note: "In the Autofill and Passkeys sheets when this phone has no key of its own for the silo (it opens with its unlock password). 'Keys' is the screen under the Silo tab.",
+    en: "Add this phone's key under Keys first. The unlock password does not work for this.",
+    ro: "Adaugă mai întâi cheia acestui telefon din Chei. Parola de deblocare nu funcționează pentru asta.",
+    de: "Füge zuerst unter Schlüssel den Schlüssel dieses Telefons hinzu. Das Entsperrpasswort funktioniert dafür nicht.",
+    fr: "Ajoutez d’abord la clé de ce téléphone dans Clés. Le mot de passe de déverrouillage ne fonctionne pas pour cela.",
+    es: "Añade primero la llave de este teléfono en Llaves. La contraseña de desbloqueo no sirve para esto.",
+    it: "Aggiungi prima la chiave di questo telefono in Chiavi. La password di sblocco non funziona per questo.",
+    "pt-BR":
+      "Adicione primeiro a chave deste celular em Chaves. A senha de desbloqueio não funciona para isso.",
+    pl: "Najpierw dodaj klucz tego telefonu w sekcji Klucze. Hasło odblokowania tu nie działa.",
+  },
   "silo.remove_title": {
     note: "Title of the sheet that confirms removing a silo from the phone. {name} is the silo's name.",
     en: "Remove {name} from this phone?",
@@ -1257,6 +1269,18 @@ export const silo = {
     it: "Questa è la chiave propria di questo telefono. Una volta rimossa, questo telefono apre il silo solo con il codice di recupero o un’altra chiave, e ti chiede di aggiungere di nuovo una chiave.",
     "pt-BR": "Esta é a chave do próprio celular. Depois de removida, este celular só abre o silo com o código de recuperação ou outra chave, e pede que você adicione uma chave de novo.",
     pl: "To własny klucz tego telefonu. Po jego usunięciu ten telefon otworzy silos tylko kodem odzyskiwania lub innym kluczem i poprosi o ponowne dodanie klucza.",
+  },
+  "silo.key_remove_own_password": {
+    note: "The same warning when the silo also has an unlock password, which keeps opening it on this phone.",
+    en: "This is this phone's own key. Once it is removed, this phone opens the silo with the unlock password or the recovery code.",
+    ro: "Aceasta este cheia proprie a acestui telefon. După ce o elimini, telefonul deschide silozul cu parola de deblocare sau cu codul de recuperare.",
+    de: "Das ist der eigene Schlüssel dieses Telefons. Sobald er entfernt ist, öffnet dieses Telefon das Silo mit dem Entsperrpasswort oder dem Wiederherstellungscode.",
+    fr: "C’est la clé propre à ce téléphone. Une fois retirée, ce téléphone ouvre le silo avec le mot de passe de déverrouillage ou le code de récupération.",
+    es: "Esta es la llave propia de este teléfono. Una vez quitada, este teléfono abre el silo con la contraseña de desbloqueo o el código de recuperación.",
+    it: "Questa è la chiave propria di questo telefono. Una volta rimossa, questo telefono apre il silo con la password di sblocco o il codice di recupero.",
+    "pt-BR":
+      "Esta é a chave do próprio celular. Depois de removida, este celular abre o silo com a senha de desbloqueio ou o código de recuperação.",
+    pl: "To własny klucz tego telefonu. Po jego usunięciu ten telefon otworzy silos hasłem odblokowania lub kodem odzyskiwania.",
   },
   "silo.key_remove_stops": {
     note: "First sentence in the remove key sheet: what removing the key does.",

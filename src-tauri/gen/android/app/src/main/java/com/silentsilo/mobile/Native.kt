@@ -40,7 +40,7 @@ object Native {
     kind: String,
   ): String
 
-  // The front silo for autofill: {vaultId, name, credentialIds, open}.
+  // The front silo for autofill: {vaultId, name, credentialIds, phoneKey, open}.
   @JvmStatic external fun autofillSilo(dataDir: String): String
 
   // Its logins, opening it with the unwrapped key unless already open:

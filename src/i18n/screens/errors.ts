@@ -707,6 +707,30 @@ export const errors = {
     "pt-BR": "Primeiro confirme que é você: bloqueie o silo, desbloqueie de novo e tente outra vez.",
     pl: "Najpierw potwierdź, że to ty: zablokuj silos, odblokuj go ponownie i spróbuj jeszcze raz.",
   },
+  "err.confirm_needs_phone_key": {
+    note: "Error from the app's backend: showing a protected entry or changing the unlock password needs this phone's key or the password, and this phone has neither. 'Keys' is the screen under the Silo tab.",
+    en: "This phone has no key for this silo, so it cannot confirm it is you. Add one under Keys.",
+    ro: "Acest telefon nu are nicio cheie pentru acest siloz, așa că nu poate confirma că ești tu. Adaugă una din Chei.",
+    de: "Dieses Telefon hat keinen Schlüssel für dieses Silo und kann daher nicht bestätigen, dass du es bist. Füge unter Schlüssel einen hinzu.",
+    fr: "Ce téléphone n’a aucune clé pour ce silo, il ne peut donc pas confirmer que c’est vous. Ajoutez-en une dans Clés.",
+    es: "Este teléfono no tiene ninguna llave para este silo, así que no puede confirmar que eres tú. Añade una en Llaves.",
+    it: "Questo telefono non ha alcuna chiave per questo silo, quindi non può confermare che sei tu. Aggiungine una in Chiavi.",
+    "pt-BR":
+      "Este celular não tem chave para este silo, então não pode confirmar que é você. Adicione uma em Chaves.",
+    pl: "Ten telefon nie ma klucza do tego silosu, więc nie może potwierdzić, że to ty. Dodaj klucz w sekcji Klucze.",
+  },
+  "err.backup_needs_phone_key": {
+    note: "Error, and a warning on the Phone backup screen: Phone backup sends with this phone's own key, and a silo opened with its unlock password may have none. 'Keys' is the screen under the Silo tab.",
+    en: "Phone backup needs this phone's key. Add it under Keys, then turn backup on.",
+    ro: "Backupul telefonului are nevoie de cheia acestui telefon. Adaug-o din Chei, apoi pornește backupul.",
+    de: "Die Telefonsicherung braucht den Schlüssel dieses Telefons. Füge ihn unter Schlüssel hinzu und schalte die Sicherung dann ein.",
+    fr: "La sauvegarde du téléphone a besoin de la clé de ce téléphone. Ajoutez-la dans Clés, puis activez la sauvegarde.",
+    es: "La copia del teléfono necesita la llave de este teléfono. Añádela en Llaves y después activa la copia.",
+    it: "Il backup del telefono ha bisogno della chiave di questo telefono. Aggiungila in Chiavi, poi attiva il backup.",
+    "pt-BR":
+      "O backup do celular precisa da chave deste celular. Adicione-a em Chaves e depois ative o backup.",
+    pl: "Kopia telefonu wymaga klucza tego telefonu. Dodaj go w sekcji Klucze, a potem włącz kopię.",
+  },
   "err.org_code_on_computer": {
     note: "Error when the user tries to make a new recovery code on the phone for a silo an organisation manages: that needs the organisation's security key, which only the desktop app can ask for.",
     en: "An organisation manages this silo. Make a new recovery code on a computer, with the organisation's key.",

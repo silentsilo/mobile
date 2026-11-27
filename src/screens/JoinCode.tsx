@@ -5,6 +5,7 @@ import { api, type JoinPreview, type StoreConfigInput } from "../api";
 import { formatAppError } from "../shared/errors";
 import { isComplete } from "../shared/recoveryCode";
 import { siloNameFromStorage } from "../shared/folderName";
+import { keyMayWait } from "../shared/joinKey";
 import { Field, Notice, Sheet, StepBar, useToast } from "../ui/chrome";
 import { RecoveryCodeInput } from "../ui/RecoveryCodeInput";
 import { SecurityKeyWait } from "../ui/SecurityKeyWait";
@@ -20,9 +21,9 @@ export function JoinCode({
   config: StoreConfigInput;
   preview: JoinPreview;
   onBack: () => void;
-  /** `true` when joined with the unlock password: the phone's key is then
-   * offered, not required. */
-  onJoined: (withPassword: boolean) => void;
+  /** `true` when the silo has an unlock password, whatever opened the join:
+   * the phone's key is then offered, not required. */
+  onJoined: (optional: boolean) => void;
 }) {
   useLocale();
   const [code, setCode] = useState("");
@@ -72,7 +73,7 @@ export function JoinCode({
         await api.setBusy(false).catch(() => {});
       }
       setWaitingForKey(false);
-      onJoined(false);
+      onJoined(keyMayWait(false, preview));
     } catch (e) {
       setWaitingForKey(false);
       if (e !== "Cancelled") setError(formatAppError(e));
@@ -102,7 +103,7 @@ export function JoinCode({
       } finally {
         await api.setBusy(false).catch(() => {});
       }
-      onJoined(usePassword);
+      onJoined(keyMayWait(usePassword, preview));
     } catch (e) {
       setError(formatAppError(e));
     } finally {

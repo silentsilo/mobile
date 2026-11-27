@@ -34,6 +34,8 @@
     <string name="passkey_choose_for">Wybierz klucz dostępu dla %1$s</string>
     <string name="phonekey_changed">Odciski palców lub twarze na tym telefonie się zmieniły, więc jego klucz do silosu przestał działać. Otwórz silos kodem odzyskiwania, a potem dodaj ten telefon ponownie.</string>
     <string name="phonekey_absent">Ten telefon nie ma klucza do tego silosu.</string>
+    <string name="phonekey_needed_row">SilentSilo: najpierw dodaj klucz tego telefonu</string>
+    <string name="phonekey_needed">Dodaj klucz tego telefonu w sekcji Klucze w SilentSilo. Hasło odblokowania nie działa przy autouzupełnianiu ani kluczach dostępu.</string>
     <string name="pin_title">PIN klucza bezpieczeństwa</string>
     <string name="pin_message">Klucz bezpieczeństwa z PIN-em potrzebuje go do otwarcia silosu, tak jak na komputerze. Trafia tylko do klucza i nie jest przechowywany.</string>
     <string name="pin_continue">Dalej</string>

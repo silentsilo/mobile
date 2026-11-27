@@ -34,6 +34,8 @@
     <string name="passkey_choose_for">Scegli una passkey per %1$s</string>
     <string name="phonekey_changed">Le impronte o i volti su questo telefono sono cambiati, quindi la sua chiave del silo non funziona più. Apri il silo con il codice di recupero, poi aggiungi di nuovo questo telefono.</string>
     <string name="phonekey_absent">Questo telefono non ha alcuna chiave per questo silo.</string>
+    <string name="phonekey_needed_row">SilentSilo: aggiungi prima la chiave di questo telefono</string>
+    <string name="phonekey_needed">Aggiungi la chiave di questo telefono in Chiavi, in SilentSilo. La password di sblocco non funziona per la compilazione automatica o le passkey.</string>
     <string name="pin_title">PIN della chiave di sicurezza</string>
     <string name="pin_message">Una chiave di sicurezza con PIN ne ha bisogno per aprire il silo, come sul computer. Va solo alla chiave e non viene conservato.</string>
     <string name="pin_continue">Continua</string>

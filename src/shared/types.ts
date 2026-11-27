@@ -85,6 +85,8 @@ export type Bootstrap = {
   keyless?: boolean;
   /** The silo has an unlock password on this phone. Absent before 1.5. */
   password_set?: boolean;
+  /** Mobile: Phone backup is set up, so a shared file can go without unlocking. */
+  backup_sender?: boolean;
   /** The silo currently open. Null means show the picker. */
   silo: Silo | null;
 };

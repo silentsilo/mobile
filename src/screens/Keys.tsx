@@ -61,6 +61,7 @@ export function Keys({ sync, onBack }: { sync: SyncStatus | null; onBack: () => 
       await api.removeKey(chosen.credential_id);
       setChosen(null);
       load();
+      loadPassword();
     } catch (e) {
       setError(formatAppError(e));
     } finally {
@@ -295,7 +296,7 @@ export function Keys({ sync, onBack }: { sync: SyncStatus | null; onBack: () => 
       <Sheet open={chosen !== null} onClose={() => setChosen(null)} title={chosen ? t("silo.key_remove_title", { name: chosen.label || describe(chosen).detail }) : undefined}>
         {chosen?.this_phone && (
           <Notice tone="error" quiet>
-            {t("silo.key_remove_own")}
+            {t(password?.set ? "silo.key_remove_own_password" : "silo.key_remove_own")}
           </Notice>
         )}
         <p className="hint">

@@ -48,6 +48,34 @@ describe("translations", () => {
   });
 });
 
+describe("unlock password texts", () => {
+  // Said where a phone with no key of its own, or a password changed
+  // elsewhere, would otherwise leave the user guessing.
+  const keys: Key[] = [
+    "app.password_removed_elsewhere",
+    "app.password_dropped_rotation",
+    "app.password_kept_after_removal",
+    "settings.password_remove_body",
+    "err.confirm_needs_phone_key",
+    "err.backup_needs_phone_key",
+    "silo.needs_phone_key",
+    "silo.key_remove_own_password",
+    "start.unlock_invalidated_body_password",
+    "start.unlock_shared_unlock_only",
+    "pw.reauth_option_password",
+  ];
+  for (const [lang, table] of Object.entries(TRANSLATIONS)) {
+    it(`${lang}: has every one`, () => {
+      for (const key of keys) expect(table[key], `${lang}: ${key}`).toBeTruthy();
+    });
+  }
+
+  it("points the phone at a computer for a new encryption key, never at Advanced", () => {
+    expect(en["settings.password_remove_body"].text).toContain("on a computer");
+    expect(en["settings.password_remove_body"].text).not.toContain("Advanced");
+  });
+});
+
 describe("resolveLocale", () => {
   it("takes an explicit choice", () => {
     expect(resolveLocale("de", ["ro-RO"])).toBe("de");

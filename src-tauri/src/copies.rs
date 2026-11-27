@@ -71,7 +71,7 @@ pub async fn backup_target_add(
         return Err("Unlock the silo first.".into());
     }
     // Whoever reads the new place gets every change from now on.
-    crate::presence::require(&app, &state, &silo).await?;
+    crate::presence::require(&app, &state, &silo, silentsilo_app::Action::BackupOrLog).await?;
     let described = crate::cloud::describe(config, None)?;
     // The test write first: it makes a folder typed for a new copy (an
     // iCloud Drive silo folder), which reads as unreachable until then.

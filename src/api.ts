@@ -162,7 +162,14 @@ export type SyncReport = {
   more_to_do?: boolean;
   /** Up to 3 "copy: reason" lines for content that would not upload. */
   blob_errors?: string[];
+  /** What the pass did to the unlock password because of another device. */
+  password?: PasswordChange;
 };
+
+/** Core's `PasswordChange`: set or changed elsewhere, removed elsewhere,
+ * dropped by a rotation an older release made, or a removal kept here
+ * because no key opens the silo on this phone. */
+export type PasswordChange = "none" | "adopted" | "removed-elsewhere" | "dropped-after-rotation" | "kept-after-removal";
 
 /** How one copy fared in a pass. */
 export type TargetStatus = {

@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type SyncReport } from "../api";
 import { formatBytes } from "../shared/format";
-import { t } from "../i18n";
+import { t, type Key } from "../i18n";
 
 /** Where a running sync pass is. Gone once the pass reports its end. */
 export type SyncProgress = {
@@ -120,6 +120,22 @@ export function copyTrouble(report: SyncReport, at: number): string | null {
   return t("start.copy_unreachable_retry", { label, count: Math.ceil(left / 60_000) });
 }
 
+/** What the screen says when a pass changed the unlock password because of
+ * another device, or null. Said each time, as on desktop: a removal marker
+ * needs only the content key, which a removed device still holds. */
+export function passwordNotice(report: SyncReport | null): Key | null {
+  switch (report?.password) {
+    case "removed-elsewhere":
+      return "app.password_removed_elsewhere";
+    case "dropped-after-rotation":
+      return "app.password_dropped_rotation";
+    case "kept-after-removal":
+      return "app.password_kept_after_removal";
+    default:
+      return null;
+  }
+}
+
 /** The one line a running pass shows: "Syncing…" throughout, or the file or
  * the phone backup items it is moving. No step counter: each copy restarts
  * its own, which read as several syncs in a row. */
@@ -156,6 +172,7 @@ export function SyncActivityProvider({
   siloId,
   onReport,
   onChanged,
+  onPassword,
 }: {
   children: ReactNode;
   /** The silo on screen. Other open silos sync in the background too, and
@@ -163,6 +180,9 @@ export function SyncActivityProvider({
   siloId: string;
   onReport: () => void;
   onChanged: () => void;
+  /** A pass changed the unlock password because of another device: what
+   * to say about it (`passwordNotice`). */
+  onPassword?: (notice: Key) => void;
 }) {
   const [progress, setProgress] = useState<SyncProgress | null>(null);
   const [running, setRunning] = useState(false);
@@ -202,6 +222,8 @@ export function SyncActivityProvider({
           }
           setLast({ report, at: Date.now() });
         }
+        const notice = passwordNotice(report);
+        if (notice) onPassword?.(notice);
         onReport();
       }),
       listen("vault-changed", () => onChanged()),
@@ -209,7 +231,7 @@ export function SyncActivityProvider({
     return () => {
       for (const stop of stops) void stop.then((unlisten) => unlisten());
     };
-  }, [siloId, onReport, onChanged]);
+  }, [siloId, onReport, onChanged, onPassword]);
 
   // A copy's "trying again in N min" counts down between reports.
   const counting = Boolean(last?.report.targets?.some((copy) => !copy.retired && (copy.failed || copy.waiting)));

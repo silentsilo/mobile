@@ -82,13 +82,6 @@ pub fn set_unlocked_with_password(state: &silentsilo_app::AppState, id: Uuid) {
     state.set_unlocked(id, silentsilo_app::Unlocked::Password);
 }
 
-/// Whether silo `id` is open in a session the recovery code opened. That is
-/// the way back in when the phone's key is lost, so it is not asked for the
-/// key again, as on desktop.
-pub fn opened_with_recovery_code(state: &silentsilo_app::AppState, id: Uuid) -> bool {
-    state.unlocked(id) == silentsilo_app::Unlocked::RecoveryCode
-}
-
 /// A security key as the log names it: its label, or its slot.
 pub fn key_name(root: &std::path::Path, credential_id: &str) -> String {
     silentsilo_vault::load_fido_keys(root)
@@ -98,17 +91,22 @@ pub fn key_name(root: &std::path::Path, credential_id: &str) -> String {
                 .into_iter()
                 .find(|k| k.credential_id == credential_id)
         })
-        .map(|k| {
-            if k.label.trim().eq_ignore_ascii_case(VIA_RECOVERY_CODE) {
-                // Read as the code in the log, it would hide which key it was.
-                format!("{} (key)", k.label)
-            } else if k.label.is_empty() {
-                format!("Security key {}", k.key_slot)
-            } else {
-                k.label
-            }
-        })
+        .map(|k| logged_label(&k.label, k.key_slot))
         .unwrap_or_else(|| "security key".into())
+}
+
+/// A key's label as the log writes it. One named like the recovery code or
+/// the unlock password would hide which key it was.
+fn logged_label(label: &str, slot: u8) -> String {
+    let trimmed = label.trim();
+    if trimmed.eq_ignore_ascii_case(VIA_RECOVERY_CODE) || trimmed.eq_ignore_ascii_case(VIA_PASSWORD)
+    {
+        format!("{label} (key)")
+    } else if label.is_empty() {
+        format!("Security key {slot}")
+    } else {
+        label.to_string()
+    }
 }
 
 /// Records `event` in silo `id`'s log. An `Err` means the silo was locked
@@ -291,7 +289,13 @@ pub async fn audit_set_enabled(
 ) -> Result<silentsilo_app::AuditStatus, String> {
     let silo = active_silo(&app.state::<AppState>())?;
     if !enabled {
-        crate::presence::require(&app, &app.state::<AppState>(), &silo).await?;
+        crate::presence::require(
+            &app,
+            &app.state::<AppState>(),
+            &silo,
+            silentsilo_app::Action::BackupOrLog,
+        )
+        .await?;
     }
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
@@ -373,6 +377,14 @@ mod tests {
         let password = copied("password").event();
         assert_eq!(password.c, codes::SECRET_COPIED);
         assert_eq!(password.l.as_deref(), Some("Bank"));
+    }
+
+    #[test]
+    fn a_key_named_like_the_code_or_the_password_is_logged_as_a_key() {
+        assert_eq!(logged_label("Recovery code", 1), "Recovery code (key)");
+        assert_eq!(logged_label("unlock password", 2), "unlock password (key)");
+        assert_eq!(logged_label("", 3), "Security key 3");
+        assert_eq!(logged_label("YubiKey", 4), "YubiKey");
     }
 
     #[test]

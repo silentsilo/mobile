@@ -34,6 +34,8 @@
     <string name="passkey_choose_for">Alege o cheie de acces pentru %1$s</string>
     <string name="phonekey_changed">Amprentele sau fețele de pe acest telefon s-au schimbat, așa că cheia lui pentru siloz nu mai funcționează. Deschide silozul cu codul de recuperare, apoi adaugă din nou acest telefon.</string>
     <string name="phonekey_absent">Acest telefon nu are nicio cheie pentru acest siloz.</string>
+    <string name="phonekey_needed_row">SilentSilo: adaugă întâi cheia telefonului</string>
+    <string name="phonekey_needed">Adaugă cheia acestui telefon din Chei, în SilentSilo. Parola de deblocare nu funcționează pentru completarea automată sau cheile de acces.</string>
     <string name="pin_title">PIN-ul cheii de securitate</string>
     <string name="pin_message">O cheie de securitate cu PIN are nevoie de el ca să deschidă silozul, ca pe calculator. PIN-ul merge doar la cheie și nu este păstrat.</string>
     <string name="pin_continue">Continuă</string>

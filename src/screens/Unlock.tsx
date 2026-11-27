@@ -21,12 +21,15 @@ export function Unlock({
   onSentShared,
   onUnlocked,
   password,
+  sends = false,
 }: {
   siloName: string;
   autoPrompt: boolean;
   /** The silo's unlock password: `first` when this phone has no key of its
    * own, so the password is the way in; `also` beside the key. */
   password?: "first" | "also";
+  /** Phone backup is set up, so shared files can go to the inbox locked. */
+  sends?: boolean;
   shared?: Offered[];
   onSentShared?: () => void;
   onUnlocked: () => void;
@@ -176,12 +179,12 @@ export function Unlock({
         </div>
         {invalidated && (
           <Notice tone="warning" style={{ alignSelf: "stretch" }}>
-            <p className="hint small">{t("start.unlock_invalidated_body")}</p>
+            <p className="hint small">{t(password ? "start.unlock_invalidated_body_password" : "start.unlock_invalidated_body")}</p>
           </Notice>
         )}
         {shared.length > 0 && (
           <div className="notice" style={{ alignSelf: "stretch" }}>
-            {t("start.unlock_shared", { count: shared.length })}
+            {t(sends ? "start.unlock_shared" : "start.unlock_shared_unlock_only", { count: shared.length })}
           </div>
         )}
         {error && !recovering && !invalidated && (
@@ -216,7 +219,7 @@ export function Unlock({
               {t("start.use_security_key")}
             </button>
           )}
-          {shared.length > 0 && (
+          {shared.length > 0 && sends && (
             <button className="text-btn" disabled={busy} onClick={() => void sendShared()}>
               {t("start.send_without_unlocking")}
             </button>

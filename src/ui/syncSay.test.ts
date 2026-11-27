@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SyncReport, TargetStatus } from "../api";
-import { describeProgress } from "./syncActivity";
+import { describeProgress, passwordNotice } from "./syncActivity";
 import { syncSay } from "./syncSay";
 
 const copy = (over: Partial<TargetStatus> = {}): TargetStatus => ({
@@ -61,6 +61,23 @@ describe("syncSay", () => {
 
   it("is up to date only when a copy answered and nothing moved", () => {
     expect(syncSay(report())).toBe("Already up to date.");
+  });
+});
+
+describe("passwordNotice", () => {
+  it("says a password removed or dropped because of another device", () => {
+    expect(passwordNotice(report({ password: "removed-elsewhere" }))).toBe("app.password_removed_elsewhere");
+    expect(passwordNotice(report({ password: "dropped-after-rotation" }))).toBe("app.password_dropped_rotation");
+  });
+
+  it("says a removal this phone kept, since no key opens the silo here", () => {
+    expect(passwordNotice(report({ password: "kept-after-removal" }))).toBe("app.password_kept_after_removal");
+  });
+
+  it("says nothing for a pass that left the password alone", () => {
+    expect(passwordNotice(report())).toBeNull();
+    expect(passwordNotice(report({ password: "none" }))).toBeNull();
+    expect(passwordNotice(null)).toBeNull();
   });
 });
 

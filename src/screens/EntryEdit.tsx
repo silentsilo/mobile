@@ -132,6 +132,15 @@ export function EntryEdit({
   const [newCategory, setNewCategory] = useState("");
   const [stored, setStored] = useState<PasswordCategory[] | null>(null);
   const [inUse, setInUse] = useState<PasswordEntry[]>([]);
+  // A phone with no key of its own asks for the unlock password instead.
+  const [asksPassword, setAsksPassword] = useState(false);
+  useEffect(() => {
+    api.passwordStatus().then(
+      (status) => setAsksPassword(status.set && !status.phone_key),
+      () => setAsksPassword(false),
+    );
+  }, []);
+
   useEffect(() => {
     api.readPasswordStore().then(
       (store) => {
@@ -487,7 +496,7 @@ export function EntryEdit({
         <Field label={t("pw.field_protection")}>
           <label className="check-label" style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
             <input type="checkbox" checked={reauth} onChange={(e) => setReauth(e.target.checked)} />
-            <span>{t("pw.reauth_option_phone")}</span>
+            <span>{t(asksPassword ? "pw.reauth_option_password" : "pw.reauth_option_phone")}</span>
           </label>
           <p className="hint small">{t("pw.reauth_hint")}</p>
         </Field>

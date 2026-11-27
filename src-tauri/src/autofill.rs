@@ -13,7 +13,7 @@ use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::jstring;
 use silentsilo_app::{AppEvent, AppState, Host, flows};
-use silentsilo_vault::{BackupTarget, KIND_ANDROID_KEYSTORE, SiloEntry, load_registry};
+use silentsilo_vault::{BackupTarget, SiloEntry, load_registry};
 use tauri::Manager;
 use uuid::Uuid;
 
@@ -46,8 +46,10 @@ pub(crate) fn answer(env: &mut JNIEnv, json: serde_json::Value) -> jstring {
         .unwrap_or(std::ptr::null_mut())
 }
 
-/// `Native.autofillSilo`: `{vaultId, name, credentialIds, open}`, or `{}`
-/// when there is no silo on the phone.
+/// `Native.autofillSilo`: `{vaultId, name, credentialIds, phoneKey, open}`,
+/// or `{}` when there is no silo on the phone. Only this phone's own key is
+/// offered; `phoneKey` false says it has none, and the password does not
+/// work here, so nothing is offered that cannot fill.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_silentsilo_mobile_Native_autofillSilo(
     mut env: JNIEnv,
@@ -61,16 +63,25 @@ pub extern "system" fn Java_com_silentsilo_mobile_Native_autofillSilo(
     let open = crate::background::app().is_some_and(|app| {
         !crate::background::past_deadline(app) && app.state::<AppState>().session_is_open(silo.id)
     });
-    let ids = flows::device_key_ids(&silo.path, KIND_ANDROID_KEYSTORE);
+    let ids = phone_key_ids(Path::new(&data_dir), &silo);
     answer(
         &mut env,
         serde_json::json!({
             "vaultId": silo.id.to_string(),
             "name": silo.name,
+            "phoneKey": !ids.is_empty(),
             "credentialIds": ids,
             "open": open,
         }),
     )
+}
+
+/// This phone's own key for `silo`, as the one id to offer, or none:
+/// another phone's key of the same kind comes down from storage too.
+pub(crate) fn phone_key_ids(data_dir: &Path, silo: &SiloEntry) -> Vec<String> {
+    crate::commands::this_phone_key_in(data_dir, silo)
+        .into_iter()
+        .collect()
 }
 
 /// `Native.autofillLogins`: `{logins: [...]}` or `{error}`. The key is

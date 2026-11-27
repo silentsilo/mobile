@@ -34,6 +34,8 @@
     <string name="passkey_choose_for">Choisissez une clé d’accès pour %1$s</string>
     <string name="phonekey_changed">Les empreintes ou les visages de ce téléphone ont changé, sa clé de silo ne fonctionne donc plus. Ouvrez le silo avec votre code de récupération, puis ajoutez à nouveau ce téléphone.</string>
     <string name="phonekey_absent">Ce téléphone n’a aucune clé pour ce silo.</string>
+    <string name="phonekey_needed_row">SilentSilo : ajoutez d’abord la clé de ce téléphone</string>
+    <string name="phonekey_needed">Ajoutez la clé de ce téléphone sous Clés dans SilentSilo. Le mot de passe de déverrouillage ne fonctionne pas pour la saisie automatique ni les clés d’accès.</string>
     <string name="pin_title">PIN de la clé de sécurité</string>
     <string name="pin_message">Une clé de sécurité protégée par un PIN en a besoin pour ouvrir le silo, comme sur votre ordinateur. Il ne va qu’à la clé et n’est pas conservé.</string>
     <string name="pin_continue">Continuer</string>

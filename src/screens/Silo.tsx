@@ -105,6 +105,8 @@ export function Silo({
   const [aboutAutofill, setAboutAutofill] = useState(false);
   const [passkeys, setPasskeys] = useState<{ supported: boolean; enabled: boolean } | null>(null);
   const [aboutPasskeys, setAboutPasskeys] = useState(false);
+  // Autofill and passkeys open the silo with this phone's key only.
+  const [noPhoneKey, setNoPhoneKey] = useState(false);
   const [audit, setAudit] = useState<AuditStatus | null>(null);
   const [aboutAudit, setAboutAudit] = useState(false);
   const [notices, setNotices] = useState<string | null>(null);
@@ -118,6 +120,7 @@ export function Silo({
     api.historyPolicy().then(setHistoryPolicy, () => setHistoryPolicy(null));
     api.lockOnScreenOff().then(setScreenOff, () => setScreenOff(null));
     api.auditStatus().then(setAudit, () => setAudit(null));
+    api.phoneKeyState().then((key) => setNoPhoneKey(!key.usable), () => setNoPhoneKey(false));
     const readAutofill = () => {
       api.autofillStatus().then(setAutofill, () => setAutofill(null));
       api.passkeysStatus().then(setPasskeys, () => setPasskeys(null));
@@ -493,6 +496,7 @@ export function Silo({
       </Sheet>
 
       <Sheet open={aboutAutofill} onClose={() => setAboutAutofill(false)} title={t("silo.row_autofill")}>
+        {noPhoneKey && <Notice tone="warning">{t("silo.needs_phone_key")}</Notice>}
         <p className="hint">
           {isIOS
             ? autofill?.enabled ? t("silo.autofill_on_hint_ios") : t("silo.autofill_off_hint_ios")
@@ -512,6 +516,7 @@ export function Silo({
       </Sheet>
 
       <Sheet open={aboutPasskeys} onClose={() => setAboutPasskeys(false)} title={t("silo.row_passkeys")}>
+        {noPhoneKey && <Notice tone="warning">{t("silo.needs_phone_key")}</Notice>}
         <p className="hint">{passkeys?.enabled ? t("silo.passkeys_on_hint") : t("silo.passkeys_off_hint")}</p>
         <button
           className="btn"

@@ -235,8 +235,9 @@ class FormFields(
   }
 }
 
-// Offers "Unlock SilentSilo" on login forms. Nothing about the silo is read
-// until the user unlocks, in AutofillUnlockActivity.
+// Offers "Unlock SilentSilo" on login forms. Nothing in the silo is read
+// until the user unlocks, in AutofillUnlockActivity; only whether this phone
+// has a key for it, without which nothing here can fill or save.
 class SiloAutofillService : AutofillService() {
   override fun onFillRequest(request: FillRequest, cancellation: CancellationSignal, callback: FillCallback) {
     val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess(null)
@@ -244,7 +245,19 @@ class SiloAutofillService : AutofillService() {
     val password = fields.password
     // Never offered inside SilentSilo itself, and only where there is a password.
     if (password == null || fields.packageName == packageName) return callback.onSuccess(null)
-    val savable = fields.savable(this)
+    Thread { callback.onSuccess(respond(fields, password)) }.start()
+  }
+
+  private fun respond(fields: FormFields, password: AutofillId): FillResponse {
+    // A silo this phone has no key for: the row says so, and its tap why.
+    val noKey = try {
+      Native.start(applicationContext)
+      val silo = JSONObject(Native.autofillSilo(applicationContext.dataDir.absolutePath))
+      silo.optString("vaultId").isNotEmpty() && !silo.optBoolean("phoneKey", true)
+    } catch (_: Throwable) {
+      false
+    }
+    val savable = !noKey && fields.savable(this)
 
     val intent = Intent(this, AutofillUnlockActivity::class.java)
       .putExtra(AutofillUnlockActivity.USERNAME, fields.username)
@@ -261,12 +274,13 @@ class SiloAutofillService : AutofillService() {
       intent,
       PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE,
     ).intentSender
+    val row = getString(if (noKey) R.string.phonekey_needed_row else R.string.autofill_fill_from)
     val response = FillResponse.Builder()
-      .setAuthentication(fields.ids, sender, AutofillUnlockActivity.row(this, getString(R.string.autofill_fill_from)))
+      .setAuthentication(fields.ids, sender, AutofillUnlockActivity.row(this, row))
     // A page in an untrusted browser, or an app whose certificate cannot be
     // read, is never offered "Save to SilentSilo".
     if (savable) response.setSaveInfo(FormFields.saveInfo(fields.username, password))
-    callback.onSuccess(response.build())
+    return response.build()
   }
 
   // Android asked "Save to SilentSilo?" and the user said yes. Saving needs
@@ -353,6 +367,10 @@ class AutofillUnlockActivity : Activity() {
     val silo = JSONObject(Native.autofillSilo(dataDir))
     val vaultId = silo.optString("vaultId")
     if (vaultId.isEmpty()) return finishWith(null)
+    if (!silo.optBoolean("phoneKey", true)) {
+      Toast.makeText(applicationContext, getString(R.string.phonekey_needed), Toast.LENGTH_LONG).show()
+      return finishWith(null)
+    }
 
     val ids = silo.optJSONArray("credentialIds")
     val list = (0 until (ids?.length() ?: 0)).map { ids!!.getString(it) }
@@ -630,6 +648,7 @@ class AutofillSaveActivity : Activity() {
     val silo = JSONObject(Native.autofillSilo(dataDir))
     val vaultId = silo.optString("vaultId")
     if (vaultId.isEmpty()) return done(getString(R.string.autofill_no_silo_save))
+    if (!silo.optBoolean("phoneKey", true)) return done(getString(R.string.phonekey_needed))
 
     val ids = silo.optJSONArray("credentialIds")
     PhoneKey.unlock(

@@ -20,6 +20,7 @@ export function JoinKey({
   rekey = false,
   optional = false,
   onPassword,
+  notice,
 }: {
   onBack: () => void;
   onDone: () => void;
@@ -30,6 +31,8 @@ export function JoinKey({
   optional?: boolean;
   /** Making a silo: an unlock password instead of the key. */
   onPassword?: () => void;
+  /** Why the phone is here again: a sync changed the unlock password. */
+  notice?: string;
 }) {
   useLocale();
   const [label, setLabel] = useState("");
@@ -64,6 +67,7 @@ export function JoinKey({
     <div className="screen">
       {rekey ? <TopBar /> : <StepBar step={step} of={of} onBack={onBack} />}
       <div className="screen-body">
+        {notice && <Notice tone="warning">{notice}</Notice>}
         <div style={{ display: "flex", justifyContent: "center", padding: "8px 0" }}>
           <div className="hero-icon">
             <ScanFace size={52} strokeWidth={1.6} />

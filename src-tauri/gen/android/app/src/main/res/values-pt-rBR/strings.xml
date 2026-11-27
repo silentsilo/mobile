@@ -34,6 +34,8 @@
     <string name="passkey_choose_for">Escolha uma chave de acesso para %1$s</string>
     <string name="phonekey_changed">As digitais ou os rostos deste celular mudaram, então a chave dele para o silo parou de funcionar. Abra o silo com seu código de recuperação e adicione este celular de novo.</string>
     <string name="phonekey_absent">Este celular não tem chave para este silo.</string>
+    <string name="phonekey_needed_row">SilentSilo: adicione primeiro a chave deste celular</string>
+    <string name="phonekey_needed">Adicione a chave deste celular em Chaves, no SilentSilo. A senha de desbloqueio não funciona para o preenchimento automático nem para as chaves de acesso.</string>
     <string name="pin_title">PIN da chave de segurança</string>
     <string name="pin_message">Uma chave de segurança com PIN precisa dele para abrir o silo, como no seu computador. Ele vai só para a chave e não é guardado.</string>
     <string name="pin_continue">Continuar</string>

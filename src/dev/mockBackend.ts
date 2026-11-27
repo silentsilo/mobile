@@ -248,6 +248,7 @@ const handlers: Record<string, Handler> = {
     platform_enrolled: phoneKey,
     keyless: false,
     password_set: flag("password"),
+    backup_sender: false,
     silo: joined ? { ...silo, unlocked } : null,
   }),
   // `?password` models a silo that also has an unlock password; any password

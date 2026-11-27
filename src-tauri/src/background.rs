@@ -265,8 +265,9 @@ fn close_all(app: &AppHandle) {
     if let Ok(mut deadline) = app.state::<BackgroundLock>().deadline.lock() {
         *deadline = None;
     }
-    // Nothing confirmed before a lock counts after it.
+    // Nothing confirmed before a lock counts after it, nor is still asked.
     app.state::<crate::presence::Presence>().forget_all();
+    crate::password::cancel_ask(app);
     // A file handed to another app goes with the lock, the automatic ones
     // too: the other app keeps only what it copied for itself.
     crate::viewer::wipe_opened_after_lock(app);

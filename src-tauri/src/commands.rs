@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use silentsilo_app::flows::{self, DeviceKey};
-use silentsilo_app::{AppState, StoreConfigInput, SyncReport};
+use silentsilo_app::{Action, AppState, StoreConfigInput, SyncReport};
 use silentsilo_core::{FolderEntry, VaultEntry, VaultMeta};
 use silentsilo_vault::{
     LocalVaultAuth, SiloEntry, StoredFidoCredential, VaultSession, load_registry, save_registry,
@@ -41,7 +41,13 @@ fn device_keys_path(app: &AppHandle) -> Result<PathBuf, String> {
 fn load_device_keys(app: &AppHandle) -> std::collections::HashMap<Uuid, String> {
     device_keys_path(app)
         .ok()
-        .and_then(|p| std::fs::read(p).ok())
+        .map(|p| read_device_keys(&p))
+        .unwrap_or_default()
+}
+
+fn read_device_keys(path: &std::path::Path) -> std::collections::HashMap<Uuid, String> {
+    std::fs::read(path)
+        .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
 }
@@ -65,7 +71,16 @@ pub(crate) fn forget_device_key(app: &AppHandle, silo: Uuid) -> Option<String> {
 }
 
 pub(crate) fn this_phone_key(app: &AppHandle, silo: &SiloEntry) -> Option<String> {
-    let id = load_device_keys(app).get(&silo.id)?.clone();
+    this_phone_key_in(&app_data(app).ok()?, silo)
+}
+
+/// [`this_phone_key`] from the app's data folder, for autofill and passkeys,
+/// which may run without the app. Only the key this phone enrolled counts:
+/// another phone's of the same kind comes down from storage too.
+pub(crate) fn this_phone_key_in(data_dir: &std::path::Path, silo: &SiloEntry) -> Option<String> {
+    let id = read_device_keys(&data_dir.join("device-keys.json"))
+        .get(&silo.id)?
+        .clone();
     let keys = silentsilo_vault::load_fido_keys(&silo.path).ok()?;
     keys.active().any(|k| k.credential_id == id).then_some(id)
 }
@@ -96,6 +111,8 @@ pub struct Bootstrap {
     keyless: bool,
     /// The silo has an unlock password on this phone.
     password_set: bool,
+    /// Phone backup is set up, so a shared file can go without unlocking.
+    backup_sender: bool,
     silo: Option<SiloView>,
 }
 
@@ -138,6 +155,10 @@ pub fn app_bootstrap(app: AppHandle, state: State<AppState>) -> Result<Bootstrap
         platform_enrolled,
         keyless: silo.as_ref().is_some_and(crate::create::keyless),
         password_set: silo.as_ref().is_some_and(|s| flows::has_password(&s.path)),
+        backup_sender: app_data(&app)
+            .ok()
+            .and_then(|dir| crate::backup::sender_vault(&dir))
+            .is_some(),
         silo: silo.map(|s| SiloView {
             id: s.id.to_string(),
             name: s.name.clone(),
@@ -212,6 +233,7 @@ pub async fn vault_join_with_recovery(
     let _ = location;
     let described = crate::cloud::describe(config, None)?;
     let join = flows::recovery_join_begin(&*described.store, &code).await?;
+    let id = join.vault_id;
     let meta = finish_join(
         &app,
         &state,
@@ -222,6 +244,8 @@ pub async fn vault_join_with_recovery(
     )
     .await?;
     described.adopt().await?;
+    // Opened with the code, so the forgotten password is not asked for.
+    crate::audit::set_unlocked_with_code(&state, id);
     Ok(meta)
 }
 
@@ -343,6 +367,9 @@ pub async fn device_key_enroll(
     label: String,
 ) -> Result<(), String> {
     let silo = active_silo(&state)?;
+    // The new key opens the silo from now on: whoever holds the phone proves
+    // it first, as for a security key.
+    crate::presence::require(&app, &state, &silo, Action::KeyChange).await?;
     let lock = app.state::<crate::background::BackgroundLock>();
     let _prompt = lock.prompt();
     let enrolled = app
@@ -369,8 +396,6 @@ pub async fn device_key_enroll(
         flows::enrol_device_key(session, &key)?;
     }
     save_device_key(&app, silo.id, &enrolled.credential_id)?;
-    // Adding the key asked for the fingerprint itself.
-    app.state::<crate::presence::Presence>().note(silo.id);
     crate::audit::record_off_thread(
         &app,
         crate::audit::event(crate::audit::codes::KEY_ADDED)
@@ -513,6 +538,7 @@ pub async fn vault_lock(
         crate::background::push_unsent(&app, unsent, std::time::Duration::from_secs(10)).await;
     }
     let presence = app.state::<crate::presence::Presence>();
+    crate::password::cancel_ask(&app);
     for id in ids {
         presence.forget(id);
         state.close_session(&host(&app), id)?;
@@ -925,7 +951,8 @@ pub struct RemoveKeyOutcome {
 }
 
 /// Retires a key: a tombstone here, and the next sync pass deletes its
-/// envelope from storage. Refuses the last key and an organisation's.
+/// envelope from storage. Refuses an organisation's, and the last key of a
+/// silo without an unlock password.
 #[tauri::command]
 pub async fn fido_remove_key(
     app: AppHandle,
@@ -933,7 +960,7 @@ pub async fn fido_remove_key(
     credential_id: String,
 ) -> Result<RemoveKeyOutcome, String> {
     let silo = active_silo(&state)?;
-    crate::presence::require(&app, &state, &silo).await?;
+    crate::presence::require(&app, &state, &silo, Action::KeyChange).await?;
     let is_this_phone = load_device_keys(&app).get(&silo.id) == Some(&credential_id);
     let mut keys = silentsilo_vault::load_fido_keys(&silo.path).map_err(|e| e.to_string())?;
     let Some(key) = keys
@@ -947,7 +974,9 @@ pub async fn fido_remove_key(
         return Err("An organisation administers this key, so it cannot be removed here.".into());
     }
     key.revoked = true;
-    if keys.active().next().is_none() {
+    // With a password the last key may go: the silo then opens with the
+    // password and the recovery code, as on desktop.
+    if keys.active().next().is_none() && !flows::has_password(&silo.path) {
         return Err("This is the silo's last key. Add another before removing it.".into());
     }
     let label = keys
@@ -963,6 +992,11 @@ pub async fn fido_remove_key(
     .await?;
     silentsilo_vault::save_fido_keys(&silo.path, &keys, silentsilo_vault::Authority::Machine)
         .map_err(|e| e.to_string())?;
+    // The key is gone either way; a guard that failed is done again by the
+    // next sync pass.
+    if let Err(e) = guard_after_removal(&silo) {
+        eprintln!("[keys] the local key envelope is still under the removed key: {e}");
+    }
     if is_this_phone {
         let _ = app
             .state::<crate::device_key::DeviceKey<tauri::Wry>>()
@@ -975,6 +1009,18 @@ pub async fn fido_remove_key(
     Ok(RemoveKeyOutcome {
         withheld: Vec::new(),
     })
+}
+
+/// With no key left that opens the silo here, the local key envelope goes
+/// under the password: left under the removed key, that key would still
+/// open it. Nothing to do without a password, or with a key that opens it.
+fn guard_after_removal(silo: &SiloEntry) -> Result<(), String> {
+    if flows::key_opens_here(&silo.path) || !flows::has_password(&silo.path) {
+        return Ok(());
+    }
+    let envelope = silentsilo_vault::password::load_password_envelope(&silo.path)
+        .map_err(|e| e.to_string())?;
+    flows::guard_with_password(&silo.path, silo.id, &envelope)
 }
 
 #[derive(serde::Serialize, Default)]
@@ -1376,5 +1422,123 @@ mod rehome_tests {
             registry.silos[1].path, kept,
             "a silo where it was saved stays put"
         );
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    const PASSWORD: &str = "lantern-gravel-oxidize-tuba";
+
+    fn silo_at(root: &std::path::Path, id: Uuid) -> SiloEntry {
+        SiloEntry {
+            id,
+            name: "Personal".into(),
+            path: root.to_path_buf(),
+            last_opened: 0,
+            auto_lock_minutes: None,
+        }
+    }
+
+    fn key(credential_id: &str, kind: &str) -> StoredFidoCredential {
+        StoredFidoCredential {
+            kind: kind.into(),
+            derivation: String::new(),
+            policy: String::new(),
+            credential_id: credential_id.into(),
+            public_key: String::new(),
+            key_slot: 0,
+            rp_id: "silentsilo.com".into(),
+            label: String::new(),
+            wrapped_dek: "00".into(),
+            platform: true,
+            revoked: false,
+            unconfirmed: false,
+        }
+    }
+
+    #[test]
+    fn only_the_key_this_phone_enrolled_is_its_own() {
+        let data = tempfile::tempdir().unwrap();
+        let root = data.path().join("silo");
+        std::fs::create_dir_all(&root).unwrap();
+        let silo = silo_at(&root, Uuid::new_v4());
+        let kind = silentsilo_vault::KIND_ANDROID_KEYSTORE;
+        // Another phone's key of the same kind, taken in from storage.
+        let mut other = key("aa", kind);
+        other.unconfirmed = true;
+        let keys = silentsilo_vault::StoredFidoKeys {
+            keys: vec![other, key("bb", kind)],
+        };
+        silentsilo_vault::save_fido_keys(&root, &keys, silentsilo_vault::Authority::Machine)
+            .unwrap();
+        assert_eq!(this_phone_key_in(data.path(), &silo), None);
+
+        let mut map = std::collections::HashMap::new();
+        map.insert(silo.id, "bb".to_string());
+        std::fs::write(
+            data.path().join("device-keys.json"),
+            serde_json::to_vec(&map).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(this_phone_key_in(data.path(), &silo).as_deref(), Some("bb"));
+
+        // Removed from the silo, it is no longer this phone's key.
+        let mut keys = silentsilo_vault::load_fido_keys(&root).unwrap();
+        keys.keys[1].revoked = true;
+        silentsilo_vault::save_fido_keys(&root, &keys, silentsilo_vault::Authority::Machine)
+            .unwrap();
+        assert_eq!(this_phone_key_in(data.path(), &silo), None);
+    }
+
+    #[test]
+    fn the_last_key_removed_leaves_the_silo_under_the_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("silo");
+        let id = Uuid::new_v4();
+        silentsilo_vault::save_credentials(&LocalVaultAuth {
+            vault_id: id,
+            device_secret: "secret-a".into(),
+        })
+        .unwrap();
+        let session = VaultSession::provision(root.clone(), id, "secret-a").unwrap();
+        silentsilo_vfs::Vfs::new(&session)
+            .ensure_initialized()
+            .unwrap();
+        // A security key works on any build, so it opens the silo here.
+        let security_key = DeviceKey {
+            kind: silentsilo_vault::KIND_FIDO2.into(),
+            derivation: silentsilo_vault::DERIVATION_HMAC_V1.into(),
+            credential_id: "0a0b0c".into(),
+            public_key: String::new(),
+            wrap_key: [7; 32],
+            label: "YubiKey".into(),
+        };
+        flows::enrol_device_key(&session, &security_key).unwrap();
+        let envelope = tauri::async_runtime::block_on(flows::set_unlock_password(
+            flows::OpenSilo::of(&session),
+            &[],
+            PASSWORD,
+            &[],
+            true,
+            silentsilo_vault::Authority::Machine,
+        ))
+        .unwrap();
+        assert!(flows::key_opens_here(&root));
+        let silo = silo_at(&root, id);
+        // A key still opens it: nothing to do.
+        guard_after_removal(&silo).unwrap();
+        assert!(flows::password_guard_missing(&root, &envelope));
+
+        let mut keys = silentsilo_vault::load_fido_keys(&root).unwrap();
+        keys.keys[0].revoked = true;
+        silentsilo_vault::save_fido_keys(&root, &keys, silentsilo_vault::Authority::Machine)
+            .unwrap();
+        guard_after_removal(&silo).unwrap();
+        assert!(!flows::password_guard_missing(&root, &envelope));
+        drop(session);
+        flows::open_with_password(root.clone(), PASSWORD, id).expect("the password opens it");
+        silentsilo_vault::clear_credentials(id);
     }
 }

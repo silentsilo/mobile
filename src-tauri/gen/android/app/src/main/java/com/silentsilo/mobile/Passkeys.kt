@@ -121,6 +121,10 @@ class PasskeyService : CredentialProviderService() {
         callback.onError(CreateCredentialUnknownException(getString(R.string.passkey_no_silo)))
         return@Thread
       }
+      if (!silo.optBoolean("phoneKey", true)) {
+        callback.onError(CreateCredentialUnknownException(getString(R.string.phonekey_needed)))
+        return@Thread
+      }
       val entry = CreateEntry.Builder(silo.optString("name", "SilentSilo"), intent(PasskeyCreateActivity::class.java) {})
         .setDescription(getString(R.string.passkey_description))
         .build()
@@ -150,6 +154,8 @@ class PasskeyService : CredentialProviderService() {
     for (option in request.beginGetCredentialOptions.filterIsInstance<BeginGetPublicKeyCredentialOption>()) {
       val overview = JSONObject(Native.passkeyOverview(dataDir, option.requestJson, origin))
       if (overview.optString("vaultId").isEmpty() && !overview.optBoolean("open")) continue
+      // Every use asks for this phone's key; without one, nothing is offered.
+      if (overview.optBoolean("noPhoneKey")) continue
       if (overview.optBoolean("open")) {
         val found = overview.optJSONArray("passkeys") ?: continue
         for (i in 0 until found.length()) {
@@ -197,6 +203,7 @@ private fun Activity.withSiloKey(
   val silo = JSONObject(Native.autofillSilo(applicationContext.dataDir.absolutePath))
   val vaultId = silo.optString("vaultId")
   if (vaultId.isEmpty()) return failed(getString(R.string.passkey_no_silo), false)
+  if (!silo.optBoolean("phoneKey", true)) return failed(getString(R.string.phonekey_needed), false)
   val ids = silo.optJSONArray("credentialIds")
   val list = (0 until (ids?.length() ?: 0)).map { ids!!.getString(it) }
   PhoneKey.unlock(this, vaultId, list, title, onUnlocked = use, onFailed = {

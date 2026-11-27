@@ -192,6 +192,18 @@ export const start = {
     "pt-BR": "As digitais ou rostos deste celular mudaram, então a chave do silo dele foi desativada. Use seu código de recuperação abaixo, e o app vai oferecer configurar este celular de novo.",
     pl: "Odciski palców lub twarze w tym telefonie się zmieniły, więc jego klucz silosu został wycofany. Użyj poniżej kodu odzyskiwania, a aplikacja zaproponuje ponowne skonfigurowanie telefonu.",
   },
+  "start.unlock_invalidated_body_password": {
+    note: "The same warning box when the silo also has an unlock password: the password opens it too, then the app offers a new key.",
+    en: "The fingerprints or faces on this phone changed, so its silo key was retired. Unlock with the password or your recovery code below, and the app will offer to set this phone up again.",
+    ro: "Amprentele sau fețele de pe acest telefon s-au schimbat, așa că cheia lui pentru siloz a fost retrasă. Deblochează mai jos cu parola sau cu codul de recuperare, iar aplicația îți va propune să configurezi din nou telefonul.",
+    de: "Die Fingerabdrücke oder Gesichter auf diesem Telefon haben sich geändert, deshalb wurde sein Silo-Schlüssel stillgelegt. Entsperre unten mit dem Passwort oder deinem Wiederherstellungscode, dann bietet die App an, dieses Telefon neu einzurichten.",
+    fr: "Les empreintes ou visages enregistrés sur ce téléphone ont changé, sa clé de silo a donc été retirée. Déverrouillez ci-dessous avec le mot de passe ou votre code de récupération, et l’app proposera de configurer à nouveau ce téléphone.",
+    es: "Las huellas o caras de este teléfono cambiaron, así que su llave del silo se retiró. Desbloquea abajo con la contraseña o tu código de recuperación y la app te ofrecerá volver a configurar este teléfono.",
+    it: "Le impronte o i volti su questo telefono sono cambiati, quindi la sua chiave del silo è stata ritirata. Sblocca qui sotto con la password o il codice di recupero e l’app proporrà di configurare di nuovo questo telefono.",
+    "pt-BR":
+      "As digitais ou rostos deste celular mudaram, então a chave do silo dele foi desativada. Desbloqueie abaixo com a senha ou seu código de recuperação, e o app vai oferecer configurar este celular de novo.",
+    pl: "Odciski palców lub twarze w tym telefonie się zmieniły, więc jego klucz silosu został wycofany. Odblokuj poniżej hasłem lub kodem odzyskiwania, a aplikacja zaproponuje ponowne skonfigurowanie telefonu.",
+  },
   "start.unlock_shared": {
     note: "Unlock screen, when another app shared files to SilentSilo. 'Phone backup' is the feature that keeps the phone's photos and files in the silo; files sent there wait until the silo is opened. {count}: how many files were shared.",
     en: {
@@ -232,6 +244,48 @@ export const start = {
       few: "Odblokuj, aby wybrać, gdzie trafią {count} udostępnione pliki, albo wyślij je do kopii telefonu bez odblokowywania.",
       many: "Odblokuj, aby wybrać, gdzie trafi {count} udostępnionych plików, albo wyślij je do kopii telefonu bez odblokowywania.",
       other: "Odblokuj, aby wybrać, gdzie trafi {count} udostępnionego pliku, albo wyślij je do kopii telefonu bez odblokowywania.",
+    },
+  },
+  "start.unlock_shared_unlock_only": {
+    note: "The same line when Phone backup is not set up on this phone, so the files cannot be sent without unlocking. {count}: how many files were shared.",
+    en: {
+      one: "Unlock to choose where the shared file goes.",
+      other: "Unlock to choose where the {count} shared files go.",
+    },
+    ro: {
+      one: "Deblochează ca să alegi unde ajunge fișierul partajat.",
+      few: "Deblochează ca să alegi unde ajung cele {count} fișiere partajate.",
+      other: "Deblochează ca să alegi unde ajung cele {count} de fișiere partajate.",
+    },
+    de: {
+      one: "Entsperre, um zu wählen, wohin die geteilte Datei kommt.",
+      other: "Entsperre, um zu wählen, wohin die {count} geteilten Dateien kommen.",
+    },
+    fr: {
+      one: "Déverrouillez pour choisir où va le fichier partagé.",
+      many: "Déverrouillez pour choisir où vont les {count} de fichiers partagés.",
+      other: "Déverrouillez pour choisir où vont les {count} fichiers partagés.",
+    },
+    es: {
+      one: "Desbloquea para elegir dónde va el archivo compartido.",
+      many: "Desbloquea para elegir dónde van los {count} de archivos compartidos.",
+      other: "Desbloquea para elegir dónde van los {count} archivos compartidos.",
+    },
+    it: {
+      one: "Sblocca per scegliere dove va il file condiviso.",
+      many: "Sblocca per scegliere dove vanno i {count} di file condivisi.",
+      other: "Sblocca per scegliere dove vanno i {count} file condivisi.",
+    },
+    "pt-BR": {
+      one: "Desbloqueie para escolher para onde vai o arquivo compartilhado.",
+      many: "Desbloqueie para escolher para onde vão os {count} de arquivos compartilhados.",
+      other: "Desbloqueie para escolher para onde vão os {count} arquivos compartilhados.",
+    },
+    pl: {
+      one: "Odblokuj, aby wybrać, gdzie trafi udostępniony plik.",
+      few: "Odblokuj, aby wybrać, gdzie trafią {count} udostępnione pliki.",
+      many: "Odblokuj, aby wybrać, gdzie trafi {count} udostępnionych plików.",
+      other: "Odblokuj, aby wybrać, gdzie trafi {count} udostępnionego pliku.",
     },
   },
   "start.unlock": {

@@ -67,9 +67,12 @@ mod extension {
             .and_then(|id| registry.get(id).cloned())
             .or_else(|| registry.silos.first().cloned())
             .ok_or("There is no silo on this iPhone yet. Open SilentSilo to make one.")?;
+        // Only keys this iPhone holds: a Mac's Touch ID key has the same kind
+        // and comes down from storage too.
         let ids: Vec<Vec<u8>> = flows::device_key_ids(&silo.path, KIND_SECURE_ENCLAVE)
             .iter()
             .filter_map(|id| hex::decode(id).ok())
+            .filter(|id| silentsilo_fido::device_enclave::holds_any(std::slice::from_ref(id)))
             .collect();
         if ids.is_empty() {
             return Err(

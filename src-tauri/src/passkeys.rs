@@ -61,6 +61,8 @@ fn describe(error: PasskeyError) -> serde_json::Value {
 /// `Native.passkeyOverview`: the site's passkeys when the silo is open in
 /// the app, `{open: true, passkeys}`; otherwise what unlocking needs,
 /// `{open: false, vaultId, name, credentialIds}`, or `{}` with no silo.
+/// `{noPhoneKey: true, vaultId, name}` when this phone has no key of its
+/// own: every passkey use asks for it, and the password cannot stand in.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_silentsilo_mobile_Native_passkeyOverview(
     mut env: JNIEnv,
@@ -77,6 +79,17 @@ pub extern "system" fn Java_com_silentsilo_mobile_Native_passkeyOverview(
     let Some(silo) = front_silo(Path::new(&data_dir)) else {
         return answer(&mut env, serde_json::json!({}));
     };
+    let ids = crate::autofill::phone_key_ids(Path::new(&data_dir), &silo);
+    if ids.is_empty() {
+        return answer(
+            &mut env,
+            serde_json::json!({
+                "noPhoneKey": true,
+                "vaultId": silo.id.to_string(),
+                "name": silo.name,
+            }),
+        );
+    }
     let open_rows = crate::background::app()
         .filter(|app| !crate::background::past_deadline(app))
         .and_then(|app| {
@@ -100,10 +113,7 @@ pub extern "system" fn Java_com_silentsilo_mobile_Native_passkeyOverview(
             "open": false,
             "vaultId": silo.id.to_string(),
             "name": silo.name,
-            "credentialIds": silentsilo_app::flows::device_key_ids(
-                &silo.path,
-                silentsilo_vault::KIND_ANDROID_KEYSTORE,
-            ),
+            "credentialIds": ids,
         }),
     };
     answer(&mut env, json)

@@ -514,7 +514,7 @@ pub async fn security_key_enroll(
         return Err("Unlock the silo first.".into());
     }
     // A new key opens the silo for as long as it is on it.
-    crate::presence::require(&app, &state, &silo).await?;
+    crate::presence::require(&app, &state, &silo, silentsilo_app::Action::KeyChange).await?;
     // Android's USB permission dialog covers the app; that is not leaving it.
     let lock = app.state::<crate::background::BackgroundLock>();
     let _prompt = lock.prompt();

@@ -1234,6 +1234,17 @@ export const passwords = {
     "pt-BR": "Pedir minha digital ou rosto antes de mostrar este item",
     pl: "Pytaj o odcisk palca lub twarz przed pokazaniem tego wpisu",
   },
+  "pw.reauth_option_password": {
+    note: "The same check box on a phone with no key of its own for the silo: the unlock password is asked instead.",
+    en: "Ask for my unlock password before showing this entry",
+    ro: "Cere parola de deblocare înainte să arate această intrare",
+    de: "Vor dem Anzeigen dieses Eintrags nach meinem Entsperrpasswort fragen",
+    fr: "Demander mon mot de passe de déverrouillage avant d’afficher cette entrée",
+    es: "Pedir mi contraseña de desbloqueo antes de mostrar esta entrada",
+    it: "Chiedi la password di sblocco prima di mostrare questa voce",
+    "pt-BR": "Pedir minha senha de desbloqueio antes de mostrar este item",
+    pl: "Pytaj o hasło odblokowania przed pokazaniem tego wpisu",
+  },
   "pw.attach_file": {
     note: "Button in the entry editor: picks a file on the phone and attaches it to the entry.",
     en: "Attach a file",

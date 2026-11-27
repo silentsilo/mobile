@@ -34,6 +34,8 @@
     <string name="passkey_choose_for">Passkey für %1$s auswählen</string>
     <string name="phonekey_changed">Die Fingerabdrücke oder Gesichter auf diesem Telefon haben sich geändert, deshalb funktioniert sein Silo-Schlüssel nicht mehr. Öffne das Silo mit deinem Wiederherstellungscode und füge dieses Telefon dann erneut hinzu.</string>
     <string name="phonekey_absent">Dieses Telefon hat keinen Schlüssel für dieses Silo.</string>
+    <string name="phonekey_needed_row">SilentSilo: zuerst den Schlüssel dieses Telefons hinzufügen</string>
+    <string name="phonekey_needed">Füge in SilentSilo unter Schlüssel den Schlüssel dieses Telefons hinzu. Das Entsperrpasswort funktioniert nicht für Autofill oder Passkeys.</string>
     <string name="pin_title">PIN des Sicherheitsschlüssels</string>
     <string name="pin_message">Ein Sicherheitsschlüssel mit PIN braucht sie, um das Silo zu öffnen, wie auf deinem Computer. Sie geht nur an den Schlüssel und wird nicht gespeichert.</string>
     <string name="pin_continue">Weiter</string>

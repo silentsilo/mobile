@@ -42,6 +42,9 @@
     <string name="passkey_choose_for">Choose a passkey for %1$s</string>
     <string name="phonekey_changed">The fingerprints or faces on this phone changed, so its silo key stopped working. Open the silo with your recovery code, then add this phone again.</string>
     <string name="phonekey_absent">This phone holds no key for this silo.</string>
+    <!-- On the autofill row, and said when it is tapped, for a silo this phone has no key for (one opened with its unlock password). -->
+    <string name="phonekey_needed_row">SilentSilo: add this phone\'s key first</string>
+    <string name="phonekey_needed">Add this phone\'s key under Keys in SilentSilo. The unlock password does not work for autofill or passkeys.</string>
     <string name="pin_title">Security key PIN</string>
     <string name="pin_message">A security key with a PIN needs it to open the silo, as on your computer. It goes to the key only and is not kept.</string>
     <string name="pin_continue">Continue</string>

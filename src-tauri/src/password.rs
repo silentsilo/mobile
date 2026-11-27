@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use silentsilo_app::{AppState, StoreConfigInput, flows};
+use silentsilo_app::{Action, AppState, StoreConfigInput, flows};
 use silentsilo_core::VaultMeta;
 use silentsilo_store::ObjectStore;
 use silentsilo_vault::SiloEntry;
@@ -35,6 +35,11 @@ static NEXT_ASK: AtomicU64 = AtomicU64::new(1);
 const ASK_FOR: Duration = Duration::from_secs(180);
 const ASK_TRIES: u32 = 3;
 
+const LAST_WAY_IN: &str = silentsilo_core::coded!(
+    "err.password_last_way_in",
+    "The password is this silo's only way in besides the recovery code. Add a key first."
+);
+
 const ASK_CANCELLED: &str = silentsilo_core::coded!(
     "err.password_ask_cancelled",
     "The password was not given, so nothing changed."
@@ -51,15 +56,50 @@ fn keys_of(
     Ok((session.dek.clone(), session.kek.clone()))
 }
 
+/// Drops the open question, for a lock: the sheet closes and the command
+/// waiting on it gives up instead of going on against a locked silo.
+pub fn cancel_ask(app: &AppHandle) {
+    let open = app
+        .state::<PasswordAsk>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|mut open| open.take());
+    if let Some(ask) = open {
+        let _ = ask.answer.send(None);
+        let _ = app.emit("password-confirm-done", ask.id);
+    }
+}
+
+/// The wait the wrong tries impose, as a refusal, if one is on.
+fn tries_wait(silo: Uuid) -> Result<(), String> {
+    let left = load_tries(silo).left(now());
+    if left > 0 {
+        return Err(format!(
+            "Too many wrong passwords. Try again in {left} seconds.\u{1f}err.password_wait\u{1f}{{\"seconds\":\"{left}\"}}"
+        ));
+    }
+    Ok(())
+}
+
+/// One more wrong password for `silo`, typed to unlock or to confirm.
+fn note_wrong(silo: Uuid) {
+    save_tries(silo, &load_tries(silo).after_wrong(now()));
+}
+
 /// Asks the app for the unlock password and checks it against the open
-/// silo: the counterpart of the fingerprint on a phone with no key.
+/// silo: the counterpart of the fingerprint on a phone with no key. Wrong
+/// answers count with the unlock screen's, so confirming is no faster way
+/// to guess it.
 pub async fn ask_password(app: &AppHandle, silo: &SiloEntry) -> Result<(), String> {
     let state = app.state::<AppState>();
     let (dek, kek) = keys_of(&state, silo.id)?;
+    tries_wait(silo.id)?;
     let slot = app.state::<PasswordAsk>();
-    app.state::<crate::background::BackgroundLock>()
-        .on_screen()
-        .await;
+    let lock = app.state::<crate::background::BackgroundLock>();
+    lock.on_screen().await;
+    // Copying it from a password manager leaves the app for a moment.
+    let _prompt = lock.prompt_for(ASK_FOR.as_secs());
     for attempt in 0..ASK_TRIES {
         let id = NEXT_ASK.fetch_add(1, Ordering::Relaxed);
         let (answer, waiting) = tokio::sync::oneshot::channel();
@@ -90,10 +130,19 @@ pub async fn ask_password(app: &AppHandle, silo: &SiloEntry) -> Result<(), Strin
         .map_err(|e| e.to_string())?;
         match checked {
             Ok(()) => {
+                save_tries(silo.id, &Tries::default());
                 let _ = app.emit("password-confirm-done", id);
                 return Ok(());
             }
-            Err(e) if attempt + 1 < ASK_TRIES && flows::is_wrong_password(&e) => continue,
+            Err(e) if flows::is_wrong_password(&e) => {
+                note_wrong(silo.id);
+                let waiting = tries_wait(silo.id);
+                if attempt + 1 < ASK_TRIES && waiting.is_ok() {
+                    continue;
+                }
+                let _ = app.emit("password-confirm-done", id);
+                return Err(waiting.err().unwrap_or(e));
+            }
             Err(e) => {
                 let _ = app.emit("password-confirm-done", id);
                 return Err(e);
@@ -120,22 +169,28 @@ pub fn password_confirm_answer(slot: State<'_, PasswordAsk>, id: u64, password: 
 pub struct PasswordStatus {
     set: bool,
     created_at: Option<i64>,
-    /// Removing it is allowed: a key opens the silo here.
+    /// Removing it is allowed: a key opens the silo on this phone.
     removable: bool,
-    /// This phone has a key of its own for the silo.
+    /// This phone has a key of its own for the silo that still works.
     phone_key: bool,
 }
 
-#[tauri::command(async)]
-pub fn password_status(state: State<'_, AppState>) -> Result<PasswordStatus, String> {
+#[tauri::command]
+pub async fn password_status(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<PasswordStatus, String> {
     let silo = active_silo(&state)?;
     let envelope = load_password_envelope(&silo.path).ok();
-    let keys = silentsilo_vault::load_fido_keys(&silo.path).ok();
+    let phone_key = crate::presence::usable_phone_key(&app, &silo)
+        .await
+        .is_some();
+    let usable = phone_key || crate::presence::proven_security_key(&silo.path);
     Ok(PasswordStatus {
         set: envelope.is_some(),
         created_at: envelope.map(|e| e.created_at),
-        removable: keys.is_some_and(|k| k.active().any(|k| !k.wrapped_dek.is_empty())),
-        phone_key: !flows::device_key_ids(&silo.path, crate::device_key::KIND).is_empty(),
+        removable: usable && flows::key_opens_here(&silo.path),
+        phone_key,
     })
 }
 
@@ -180,9 +235,9 @@ pub async fn password_set(
     let silo = active_silo(&state)?;
     let was_set = flows::has_password(&silo.path);
     if was_set {
-        crate::presence::confirm(&app, &state, &silo).await?;
+        crate::presence::confirm(&app, &state, &silo, Action::PasswordChange).await?;
     } else {
-        crate::presence::require(&app, &state, &silo).await?;
+        crate::presence::require(&app, &state, &silo, Action::PasswordChange).await?;
     }
     let (dek, kek) = keys_of(&state, silo.id)?;
     let store = silentsilo_vault::load_s3_config(silo.id).and_then(|c| c.open().ok());
@@ -212,22 +267,26 @@ pub async fn password_set(
     Ok(())
 }
 
-/// Removes the unlock password from storage and from the phone. Refused
-/// while no key opens the silo here.
+/// Removes the unlock password from storage and from the phone. Refused,
+/// before anything is asked, while no key opens the silo on this phone.
 #[tauri::command]
 pub async fn password_remove(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let silo = active_silo(&state)?;
     if !flows::has_password(&silo.path) {
         return Ok(());
     }
-    crate::presence::confirm(&app, &state, &silo).await?;
+    let usable = crate::presence::key_usable_here(&app, &silo).await;
+    if !usable || !flows::key_opens_here(&silo.path) {
+        return Err(LAST_WAY_IN.into());
+    }
+    crate::presence::confirm(&app, &state, &silo, Action::PasswordChange).await?;
     let (_, kek) = keys_of(&state, silo.id)?;
     let targets: Vec<(Box<dyn ObjectStore>, bool)> = silentsilo_vault::load_targets(silo.id)
         .into_iter()
         .filter_map(|t| Some((t.config.open().ok()?, t.role.allows_delete())))
         .collect();
     let pairs: Vec<(&dyn ObjectStore, bool)> = targets.iter().map(|(s, d)| (&**s, *d)).collect();
-    flows::remove_unlock_password(&silo.path, &kek, &pairs).await?;
+    flows::remove_unlock_password(&silo.path, &kek, &pairs, usable).await?;
     crate::audit::record_off_thread(
         &app,
         crate::audit::event(crate::audit::codes::PASSWORD_REMOVED),
@@ -243,6 +302,22 @@ const WAITS: [i64; 3] = [30, 60, 300];
 struct Tries {
     wrong: u32,
     until: i64,
+}
+
+impl Tries {
+    /// The record after one more wrong password at `now`.
+    fn after_wrong(&self, now: i64) -> Tries {
+        let wrong = self.wrong + 1;
+        Tries {
+            wrong,
+            until: now + wait_after(wrong),
+        }
+    }
+
+    /// Seconds still to wait at `now`.
+    fn left(&self, now: i64) -> i64 {
+        self.until - now
+    }
 }
 
 fn tries_path(silo: Uuid) -> Option<std::path::PathBuf> {
@@ -296,13 +371,7 @@ pub async fn vault_unlock_with_password(
 ) -> Result<VaultMeta, String> {
     let password = Zeroizing::new(password);
     let silo = active_silo(&state)?;
-    let tries = load_tries(silo.id);
-    let left = tries.until - now();
-    if left > 0 {
-        return Err(format!(
-            "Too many wrong passwords. Try again in {left} seconds.\u{1f}err.password_wait\u{1f}{{\"seconds\":\"{left}\"}}"
-        ));
-    }
+    tries_wait(silo.id)?;
     let opened = {
         let (root, password) = (silo.path.clone(), password.clone());
         tauri::async_runtime::spawn_blocking(move || {
@@ -344,14 +413,7 @@ pub async fn vault_unlock_with_password(
         Ok(opened) => opened,
         Err(e) => {
             if flows::is_wrong_password(&e) {
-                let wrong = tries.wrong + 1;
-                save_tries(
-                    silo.id,
-                    &Tries {
-                        wrong,
-                        until: now() + wait_after(wrong),
-                    },
-                );
+                note_wrong(silo.id);
             }
             return Err(e);
         }
@@ -410,5 +472,18 @@ mod tests {
         assert_eq!(wait_after(5), 30);
         assert_eq!(wait_after(6), 60);
         assert_eq!(wait_after(9), 300);
+    }
+
+    #[test]
+    fn wrong_confirmations_run_into_the_same_wait_as_unlocking() {
+        let mut tries = Tries::default();
+        for _ in 0..4 {
+            tries = tries.after_wrong(1_000);
+            assert!(tries.left(1_000) <= 0);
+        }
+        tries = tries.after_wrong(1_000);
+        assert_eq!(tries.left(1_000), 30);
+        assert!(tries.left(1_030) <= 0);
+        assert_eq!(tries.after_wrong(1_030).left(1_030), 60);
     }
 }

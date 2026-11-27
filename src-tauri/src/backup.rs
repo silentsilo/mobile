@@ -241,8 +241,13 @@ pub async fn backup_configure(
             .kek
             .clone()
     };
-    let credential_id = crate::commands::this_phone_key(&app, &silo)
-        .ok_or_else(|| "This phone has no key for this silo yet.".to_string())?;
+    let credential_id = crate::commands::this_phone_key(&app, &silo).ok_or_else(|| {
+        silentsilo_core::coded!(
+            "err.backup_needs_phone_key",
+            "Phone backup needs this phone's key. Add it under Keys, then turn backup on."
+        )
+        .to_string()
+    })?;
 
     // The permission dialog pauses the app; that is not leaving it.
     let allowed: BackupStatus = {

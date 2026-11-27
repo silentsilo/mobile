@@ -142,7 +142,7 @@ pub async fn recovery_create(
         )
         .into());
     }
-    crate::presence::require(&app, &state, &silo).await?;
+    crate::presence::require(&app, &state, &silo, silentsilo_app::Action::RecoveryChange).await?;
     crate::audit::record_off_thread(
         &app,
         crate::audit::event(crate::audit::codes::RECOVERY_CODE_CHANGED).with("now", "new code"),
@@ -282,7 +282,7 @@ pub async fn storage_save(
         return Err("Unlock the silo first.".into());
     }
     // Whoever reads the new place gets every change from now on.
-    crate::presence::require(&app, &state, &silo).await?;
+    crate::presence::require(&app, &state, &silo, silentsilo_app::Action::BackupOrLog).await?;
     let mut targets = silentsilo_vault::load_targets(silo.id);
     let existing = targets.first().map(|t| t.config.clone());
     // A blank secret keeps the stored one, for the same server only.
