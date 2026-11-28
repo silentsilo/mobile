@@ -245,7 +245,16 @@ class SiloAutofillService : AutofillService() {
     val password = fields.password
     // Never offered inside SilentSilo itself, and only where there is a password.
     if (password == null || fields.packageName == packageName) return callback.onSuccess(null)
-    Thread { callback.onSuccess(respond(fields, password)) }.start()
+    Thread {
+      // Android may have given up on the request: an answer then throws, and
+      // an exception on this thread would end the process, an open silo
+      // with it.
+      if (cancellation.isCanceled) return@Thread
+      try {
+        callback.onSuccess(respond(fields, password))
+      } catch (_: Throwable) {
+      }
+    }.start()
   }
 
   private fun respond(fields: FormFields, password: AutofillId): FillResponse {

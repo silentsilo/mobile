@@ -369,8 +369,19 @@ pub async fn device_key_enroll(
 ) -> Result<(), String> {
     let silo = active_silo(&state)?;
     // The new key opens the silo from now on: whoever holds the phone proves
-    // it first, as for a security key.
-    crate::presence::require(&app, &state, &silo, Action::KeyChange).await?;
+    // it first, as for a security key. A session a security key opened, on a
+    // phone with neither its own key nor a password, has nothing here to
+    // ask: the key was touched to open it, and making the phone's key asks
+    // for the fingerprint itself, as in 1.4.4.
+    let opened_by_key = matches!(state.unlocked(silo.id), silentsilo_app::Unlocked::Key(_));
+    let nothing_to_ask = opened_by_key
+        && !flows::has_password(&silo.path)
+        && crate::presence::usable_phone_key(&app, &silo)
+            .await
+            .is_none();
+    if !nothing_to_ask {
+        crate::presence::require(&app, &state, &silo, Action::KeyChange).await?;
+    }
     let lock = app.state::<crate::background::BackgroundLock>();
     let _prompt = lock.prompt();
     let enrolled = app

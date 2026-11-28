@@ -60,6 +60,8 @@ export function Unlock({
       onUnlocked();
     } catch (e) {
       setError(formatAppError(e));
+      // Not left in the field for whoever picks the phone up next.
+      setTyped("");
     } finally {
       setBusy(false);
     }
@@ -122,6 +124,7 @@ export function Unlock({
   };
 
   const openRecovery = () => {
+    setTyped("");
     setError(null);
     setRecovering(true);
   };
@@ -239,7 +242,14 @@ export function Unlock({
         </button>
       </Sheet>
 
-      <Sheet open={typing && !recovering} onClose={() => setTyping(false)} title={t("unlock.password_label")}>
+      <Sheet
+        open={typing && !recovering}
+        onClose={() => {
+          setTyped("");
+          setTyping(false);
+        }}
+        title={t("unlock.password_label")}
+      >
         <form
           style={{ display: "flex", flexDirection: "column", gap: 12 }}
           onSubmit={(e) => {

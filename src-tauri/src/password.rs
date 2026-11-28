@@ -35,6 +35,16 @@ static NEXT_ASK: AtomicU64 = AtomicU64::new(1);
 const ASK_FOR: Duration = Duration::from_secs(180);
 const ASK_TRIES: u32 = 3;
 
+/// One password check at a time, unlock, join and confirmation alike: two at
+/// once would both pass the wait before either counted, and each runs
+/// Argon2id at 256 MiB.
+static CHECKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+const ASK_BUSY: &str = silentsilo_core::coded!(
+    "err.password_ask_busy",
+    "SilentSilo is already asking for the password. Answer that first."
+);
+
 const LAST_WAY_IN: &str = silentsilo_core::coded!(
     "err.password_last_way_in",
     "The password is this silo's only way in besides the recovery code. Add a key first."
@@ -71,6 +81,18 @@ pub fn cancel_ask(app: &AppHandle) {
     }
 }
 
+/// What a confirmation is for, as the sheet names it.
+fn action_name(action: Action) -> &'static str {
+    match action {
+        Action::ProtectedEntry => "entry",
+        Action::KeyChange => "key",
+        Action::RecoveryChange => "recovery",
+        Action::PasswordChange => "password",
+        Action::BackupOrLog => "backup",
+        _ => "other",
+    }
+}
+
 /// The wait the wrong tries impose, as a refusal, if one is on.
 fn tries_wait(silo: Uuid) -> Result<(), String> {
     let left = load_tries(silo).left(now());
@@ -91,9 +113,13 @@ fn note_wrong(silo: Uuid) {
 /// silo: the counterpart of the fingerprint on a phone with no key. Wrong
 /// answers count with the unlock screen's, so confirming is no faster way
 /// to guess it.
-pub async fn ask_password(app: &AppHandle, silo: &SiloEntry) -> Result<(), String> {
+pub async fn ask_password(app: &AppHandle, silo: &SiloEntry, action: Action) -> Result<(), String> {
     let state = app.state::<AppState>();
-    let (dek, kek) = keys_of(&state, silo.id)?;
+    // Removed in this session, here or by a pass: nothing to type. Opening
+    // the silo again asks for what opens it now.
+    if !flows::has_password(&silo.path) {
+        return Err(crate::presence::CONFIRM_BY_UNLOCKING.into());
+    }
     tries_wait(silo.id)?;
     let slot = app.state::<PasswordAsk>();
     let lock = app.state::<crate::background::BackgroundLock>();
@@ -104,11 +130,16 @@ pub async fn ask_password(app: &AppHandle, silo: &SiloEntry) -> Result<(), Strin
         let id = NEXT_ASK.fetch_add(1, Ordering::Relaxed);
         let (answer, waiting) = tokio::sync::oneshot::channel();
         if let Ok(mut open) = slot.0.lock() {
+            // A second question while one is open is refused: it must not
+            // take the place of the one being answered.
+            if open.as_ref().is_some_and(|ask| !ask.answer.is_closed()) {
+                return Err(ASK_BUSY.into());
+            }
             *open = Some(Ask { id, answer });
         }
         let _ = app.emit(
             "password-confirm",
-            serde_json::json!({ "id": id, "retry": attempt > 0 }),
+            serde_json::json!({ "id": id, "retry": attempt > 0, "action": action_name(action) }),
         );
         let password = match tokio::time::timeout(ASK_FOR, waiting).await {
             Ok(Ok(Some(password))) => password,
@@ -122,7 +153,11 @@ pub async fn ask_password(app: &AppHandle, silo: &SiloEntry) -> Result<(), Strin
                 return Err(ASK_CANCELLED.into());
             }
         };
-        let (root, kek, dek) = (silo.path.clone(), kek.clone(), dek.clone());
+        // The keys are read once the answer is in: a silo locked while the
+        // sheet was up has none, and the answer counts for nothing.
+        let (dek, kek) = keys_of(&state, silo.id)?;
+        let _one = CHECKING.lock().await;
+        let root = silo.path.clone();
         let checked = tauri::async_runtime::spawn_blocking(move || {
             flows::check_password(&root, &password, &kek, &dek)
         })
@@ -314,9 +349,11 @@ impl Tries {
         }
     }
 
-    /// Seconds still to wait at `now`.
+    /// Seconds still to wait at `now`, never more than the longest wait: a
+    /// clock moved back after a wrong try must not lock the password out
+    /// for days.
     fn left(&self, now: i64) -> i64 {
-        self.until - now
+        (self.until - now).clamp(0, WAITS[WAITS.len() - 1])
     }
 }
 
@@ -371,6 +408,7 @@ pub async fn vault_unlock_with_password(
 ) -> Result<VaultMeta, String> {
     let password = Zeroizing::new(password);
     let silo = active_silo(&state)?;
+    let _one = CHECKING.lock().await;
     tries_wait(silo.id)?;
     let opened = {
         let (root, password) = (silo.path.clone(), password.clone());
@@ -383,22 +421,32 @@ pub async fn vault_unlock_with_password(
     let opened = match opened {
         Err(e) if flows::is_wrong_password(&e) => {
             let store = silentsilo_vault::load_s3_config(silo.id).and_then(|c| c.open().ok());
+            use silentsilo_sync::unlock_password::{
+                StoredPassword, fetch_password_envelope, removal_marker_bytes,
+            };
             let stored = match store {
-                Some(store) => {
-                    match silentsilo_sync::unlock_password::fetch_password_envelope(&*store).await {
-                        Ok(silentsilo_sync::unlock_password::StoredPassword::Envelope(
-                            envelope,
-                        )) => Some(envelope),
-                        _ => None,
-                    }
-                }
+                Some(store) => match fetch_password_envelope(&*store).await {
+                    // A marker that cannot be read is taken as one that says
+                    // so: the copy in storage is then not tried.
+                    Ok(StoredPassword::Envelope(envelope)) => removal_marker_bytes(&*store)
+                        .await
+                        .ok()
+                        .map(|marker| (envelope, marker)),
+                    _ => None,
+                },
                 None => None,
             };
             match stored {
-                Some(envelope) => {
+                Some((envelope, marker)) => {
                     let (root, password) = (silo.path.clone(), password.clone());
                     tauri::async_runtime::spawn_blocking(move || {
-                        flows::open_with_stored_password(root, &envelope, &password, silo.id)
+                        flows::open_with_stored_password(
+                            root,
+                            &envelope,
+                            &password,
+                            silo.id,
+                            marker.as_deref(),
+                        )
                     })
                     .await
                     .map_err(|e| e.to_string())?
@@ -444,8 +492,30 @@ pub async fn vault_join_with_password(
 ) -> Result<VaultMeta, String> {
     let password = Zeroizing::new(password);
     let described = crate::cloud::describe(config, None)?;
-    let join = flows::password_join_begin(&*described.store, &password).await?;
+    // Counted against the silo the storage holds, so a join is no way around
+    // the unlock's wait.
+    let vault_id = silentsilo_sync::read_manifest(&*described.store)
+        .await
+        .ok()
+        .flatten()
+        .map(|m| m.vault_id);
+    let _one = CHECKING.lock().await;
+    if let Some(id) = vault_id {
+        tries_wait(id)?;
+    }
+    let join = match flows::password_join_begin(&*described.store, &password).await {
+        Ok(join) => join,
+        Err(e) => {
+            if let Some(id) = vault_id
+                && flows::is_wrong_password(&e)
+            {
+                note_wrong(id);
+            }
+            return Err(e);
+        }
+    };
     let id = join.vault_id;
+    save_tries(id, &Tries::default());
     let meta = crate::commands::finish_join(
         &app,
         &state,
@@ -485,5 +555,15 @@ mod tests {
         assert_eq!(tries.left(1_000), 30);
         assert!(tries.left(1_030) <= 0);
         assert_eq!(tries.after_wrong(1_030).left(1_030), 60);
+    }
+
+    #[test]
+    fn a_clock_moved_back_never_waits_longer_than_the_longest_step() {
+        let tries = Tries {
+            wrong: 9,
+            until: 1_000 + 86_400,
+        };
+        assert_eq!(tries.left(1_000), 300);
+        assert_eq!(Tries::default().left(1_000), 0);
     }
 }

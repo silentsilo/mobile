@@ -480,6 +480,7 @@ pub async fn vault_unlock_with_security_key(
     let root = silo.path.clone();
     let via = crate::audit::key_name(&silo.path, &credential_id);
     let key_label = via.clone();
+    let opened_by = credential_id.clone();
     let (session, meta) = tauri::async_runtime::spawn_blocking(move || {
         flows::open_with_device_key(root, &credential_id, &wrap_key, silo.id)
     })
@@ -489,6 +490,7 @@ pub async fn vault_unlock_with_security_key(
     crate::commands::wake_sync(&app, [silo.id]);
     app.state::<crate::presence::Presence>().opened(silo.id);
     crate::audit::set_unlocked_with(silo.id, Some(via));
+    state.set_unlocked(silo.id, silentsilo_app::Unlocked::Key(opened_by));
     crate::audit::start_by_default_off_thread(&app, silo.id).await;
     crate::audit::record_off_thread(
         &app,

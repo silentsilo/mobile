@@ -136,8 +136,18 @@ export default function App() {
 
   // Said on screen, and the silo routed again: with the password gone and
   // no key of its own, the phone goes to adding its key.
+  // "Kept after removal" comes back with every pass until the user acts:
+  // said once per run, and nothing to route, since the password still opens
+  // the silo here.
+  const keptTold = useRef(false);
   const onPasswordChange = useCallback(
     (notice: Key) => {
+      if (notice === "app.password_kept_after_removal") {
+        if (keptTold.current) return;
+        keptTold.current = true;
+        setPasswordNotice(notice);
+        return;
+      }
       setPasswordNotice(notice);
       void refresh(false);
     },

@@ -3,9 +3,18 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Sheet } from "./chrome";
 import { PasswordField } from "./PasswordField";
-import { t, useLocale } from "../i18n";
+import { t, useLocale, type Key } from "../i18n";
 
-type Ask = { id: number; retry: boolean };
+type Ask = { id: number; retry: boolean; action?: string };
+
+/** What each kind of confirmation is for, in the sheet's words. */
+const FOR: Record<string, Key> = {
+  entry: "pwc.for_entry",
+  key: "pwc.for_key",
+  recovery: "pwc.for_recovery",
+  password: "pwc.for_password",
+  backup: "pwc.for_backup",
+};
 
 /**
  * The unlock password typed again, where a phone with a key of its own
@@ -50,6 +59,7 @@ export function PasswordConfirm() {
         }}
       >
         <p className="hint">{t("pwc.body")}</p>
+        {ask?.action && FOR[ask.action] && <p>{t(FOR[ask.action]!)}</p>}
         {ask?.retry && <p className="hint small">{t("pwc.wrong")}</p>}
         <PasswordField label={t("unlock.password_label")} value={password} onChange={setPassword} autoFocus />
         <button className="btn" type="submit" disabled={!password}>

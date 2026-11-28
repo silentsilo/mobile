@@ -99,7 +99,8 @@ object PhoneKey {
     } catch (_: KeyPermanentlyInvalidatedException) {
       "invalidated"
     } catch (_: Exception) {
-      "missing"
+      // Not known to be gone: the prompt is tried, and says what is wrong.
+      "unknown"
     }
   }
 

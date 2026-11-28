@@ -35,7 +35,7 @@ const NO_PHONE_KEY: &str = silentsilo_core::coded!(
     "This phone has no key for this silo, so it cannot confirm it is you. Add one under Keys."
 );
 
-const CONFIRM_BY_UNLOCKING: &str = silentsilo_core::coded!(
+pub(crate) const CONFIRM_BY_UNLOCKING: &str = silentsilo_core::coded!(
     "err.confirm_by_unlocking",
     "Confirm it is you first: lock the silo, unlock it again, then try again."
 );
@@ -234,7 +234,7 @@ async fn ask(
     match asking(action, &state.unlocked(silo.id), phone_key, password) {
         Asking::Nothing => return Ok(false),
         Asking::PhoneKey(id) => ask_phone_key(app, silo, &id).await?,
-        Asking::Password => crate::password::ask_password(app, silo).await?,
+        Asking::Password => crate::password::ask_password(app, silo, action).await?,
         Asking::Refused => return Err(refused.into()),
     }
     silo_is_open(state, silo.id)?;
