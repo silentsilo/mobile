@@ -4,7 +4,7 @@ The Android and iOS clients of [SilentSilo](https://silentsilo.com), a
 local-first encrypted vault for files and passwords. AGPL-3.0.
 
 **Android** 12 or later: [Google Play](https://play.google.com/store/apps/details?id=com.silentsilo.mobile).
-**iOS** 17 or later, iPhone only: [App Store](https://apps.apple.com/app/silentsilo/id6822193711). It unlocks with Face ID or a security key over NFC, fills logins through AutoFill, takes files from other apps' share sheet and backs up photos and contacts in the background.
+**iOS** 17 or later, iPhone only: [App Store](https://apps.apple.com/app/silentsilo/id6822193711). It unlocks with Face ID, a security key over NFC or the silo's unlock password, fills logins through AutoFill, takes files from other apps' share sheet and backs up photos and contacts in the background.
 
 The engine lives in [silentsilo/core](https://github.com/silentsilo/core).
 This repository pins a tag from it, the same way
@@ -19,7 +19,9 @@ A phone creates a silo of its own or sets up one that already exists from
 the backup storage that silo syncs to (OneDrive, Dropbox, Google Drive,
 iCloud Drive on the iPhone, an S3 bucket, WebDAV or SFTP). It unlocks with a key held in the phone's own
 hardware (Android Keystore, StrongBox where the phone has it) behind its
-fingerprint, or with a security key over NFC or USB. The recovery code opens the silo when every key is gone.
+fingerprint, with a security key over NFC or USB, or with the silo's unlock
+password when it has one (from 1.5). Autofill and passkeys still need the
+phone's own key. The recovery code opens the silo when every key is gone.
 
 Passwords carry custom fields and their earlier versions, as on the
 desktop, and a password autofill replaces stays in the entry's history. A

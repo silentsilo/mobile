@@ -231,6 +231,7 @@ pub async fn vault_join_with_recovery(
     location: Option<String>,
 ) -> Result<VaultMeta, String> {
     let _ = location;
+    let code = zeroize::Zeroizing::new(code);
     let described = crate::cloud::describe(config, None)?;
     let join = flows::recovery_join_begin(&*described.store, &code).await?;
     let id = join.vault_id;
@@ -487,6 +488,7 @@ pub async fn vault_unlock_with_recovery(
     state: State<'_, AppState>,
     code: String,
 ) -> Result<VaultMeta, String> {
+    let code = zeroize::Zeroizing::new(code);
     let silo = active_silo(&state)?;
     let store = silentsilo_vault::load_s3_config(silo.id).and_then(|c| c.open().ok());
     let envelope = flows::recovery_envelope_for(&silo.path, store.as_deref()).await?;
