@@ -98,7 +98,7 @@ fn tries_wait(silo: Uuid) -> Result<(), String> {
     let left = load_tries(silo).left(now());
     if left > 0 {
         return Err(format!(
-            "Too many wrong passwords. Try again in {left} seconds.\u{1f}err.password_wait\u{1f}{{\"seconds\":\"{left}\"}}"
+            "Too many wrong passwords. Wait {left} s, then try again.\u{1f}err.password_wait\u{1f}{{\"seconds\":\"{left}\"}}"
         ));
     }
     Ok(())

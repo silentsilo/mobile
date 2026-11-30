@@ -1237,7 +1237,7 @@ export const passwords = {
   "pw.reauth_option_password": {
     note: "The same check box on a phone with no key of its own for the silo: the unlock password is asked instead.",
     en: "Ask for my unlock password before showing this entry",
-    ro: "Cere parola de deblocare înainte să arate această intrare",
+    ro: "Cere parola de deblocare înainte de a afișa această intrare",
     de: "Vor dem Anzeigen dieses Eintrags nach meinem Entsperrpasswort fragen",
     fr: "Demander mon mot de passe de déverrouillage avant d’afficher cette entrée",
     es: "Pedir mi contraseña de desbloqueo antes de mostrar esta entrada",
