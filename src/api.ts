@@ -278,6 +278,7 @@ export const api = {
   joinWithSecurityKey: (config: StoreConfigInput, name: string) =>
     invoke<VaultMeta>("vault_join_with_security_key", { config, name }),
   enrollDeviceKey: (label: string) => invoke<void>("device_key_enroll", { label }),
+  renewDeviceKey: () => invoke<void>("device_key_renew"),
   createSilo: (name: string) => invoke<VaultMeta>("silo_create", { name }),
   /** Opens a silo whose making stopped before its first key. */
   resumeNewSilo: () => invoke<VaultMeta>("silo_resume_new"),

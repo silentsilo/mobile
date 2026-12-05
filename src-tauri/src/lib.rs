@@ -133,6 +133,7 @@ pub fn run() {
             commands::vault_preview_join,
             commands::vault_join_with_recovery,
             commands::device_key_enroll,
+            commands::device_key_renew,
             commands::phone_key_state,
             commands::vault_unlock,
             presence::vault_reverify,

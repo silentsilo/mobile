@@ -201,8 +201,10 @@ let keys: SecurityKeyInfo[] = [
   { kind: "fido2", credential_id: "05c18a6f", public_key: "3059", key_slot: 1, rp_id: "silentsilo.com", label: "YubiKey 5 NFC", wrapped_dek: "ef", platform: false },
   { kind: "fido2", credential_id: "9d02b7e1", public_key: "3059", key_slot: 2, rp_id: "silentsilo.com", label: "Office PC", wrapped_dek: "ef", platform: true },
 ];
+// &oldfaceid: this phone's key predates the quantum protection.
+const oldFaceId = new URLSearchParams(location.search).has("oldfaceid");
 if (phoneKey) {
-  keys.unshift({ kind: PHONE_KEY_KIND, credential_id: "a1b2c3d4", public_key: "04", key_slot: 3, rp_id: "silentsilo.com", label: PHONE_NAME, wrapped_dek: "ef", platform: true });
+  keys.unshift({ kind: PHONE_KEY_KIND, credential_id: "a1b2c3d4", public_key: "04", key_slot: 3, rp_id: "silentsilo.com", label: PHONE_NAME, wrapped_dek: "ef", platform: true, this_phone: true, superseded: oldFaceId });
 }
 
 const folder = (id: string, name: string, path: string) => ({
@@ -425,6 +427,11 @@ const handlers: Record<string, Handler> = {
     phoneKey = true;
     keyInvalidated = false;
     keys = [{ kind: PHONE_KEY_KIND, credential_id: "a1b2c3d4", public_key: "04", key_slot: 3, rp_id: "silentsilo.com", label: String(args.label), wrapped_dek: "ef", platform: true }, ...keys];
+  },
+
+  device_key_renew: async () => {
+    await wait(900);
+    keys = keys.map((k) => (k.this_phone ? { ...k, credential_id: "e5f6a7b8", superseded: false } : k));
   },
 
   // ?mock=locked&invalidated acts like a phone whose fingerprints changed.

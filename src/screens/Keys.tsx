@@ -45,6 +45,9 @@ export function Keys({ sync, onBack }: { sync: SyncStatus | null; onBack: () => 
   const [adding, setAdding] = useState<"name" | "key" | null>(null);
   const [label, setLabel] = useState(() => t("silo.key_kind_security"));
   const [addError, setAddError] = useState<string | null>(null);
+  // Replacing this phone's Face ID key from before the quantum protection.
+  const [renewing, setRenewing] = useState(false);
+  const [renewError, setRenewError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api.listKeys().then(setKeys, (e) => setError(formatAppError(e)));
@@ -117,6 +120,24 @@ export function Keys({ sync, onBack }: { sync: SyncStatus | null; onBack: () => 
     }
   };
 
+  // This phone's Face ID key from before the quantum protection: replaced
+  // in one step, which moves photo backup to the new key too.
+  const renewable = (keys ?? []).some((k) => k.superseded && k.this_phone);
+  const renew = async () => {
+    setRenewing(true);
+    setRenewError(null);
+    try {
+      await api.renewDeviceKey();
+      haptic("confirm");
+      load();
+      loadPassword();
+    } catch (e) {
+      setRenewError(formatAppError(e));
+    } finally {
+      setRenewing(false);
+    }
+  };
+
   const addPhoneKey = async () => {
     setBusy(true);
     setPasswordError(null);
@@ -141,6 +162,15 @@ export function Keys({ sync, onBack }: { sync: SyncStatus | null; onBack: () => 
           <p className="hint">{t("silo.keys_intro")}</p>
         </div>
         {error && !chosen && <Notice tone="error">{error}</Notice>}
+        {renewable && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <Notice tone="warning">{t("silo.key_renew_body")}</Notice>
+            <button className="btn primary" disabled={renewing || busy} onClick={() => void renew()}>
+              {t("silo.key_renew")}
+            </button>
+            {renewError && <Notice tone="error">{renewError}</Notice>}
+          </div>
+        )}
         {!keys && !error && <Skeleton rows={2} />}
         {keys && (
           <div className="panel">
@@ -154,6 +184,7 @@ export function Keys({ sync, onBack }: { sync: SyncStatus | null; onBack: () => 
                   <span className="row-text" style={{ gap: 3 }}>
                     <span className="row-title">{key.label || detail}</span>
                     <span className="row-sub">{detail}</span>
+                    {key.superseded && <span className="row-sub">{t("silo.key_superseded")}</span>}
                   </span>
                   <button className="icon-btn" aria-label={t("silo.key_options", { name: key.label || detail })} onClick={() => { setError(null); setChosen(key); }}>
                     <EllipsisVertical size={20} />

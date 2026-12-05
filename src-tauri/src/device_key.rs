@@ -33,8 +33,10 @@ pub struct DeviceCheck {
 /// only offers the kind it can answer.
 #[cfg(target_os = "ios")]
 pub const KIND: &str = silentsilo_vault::KIND_SECURE_ENCLAVE;
+/// v2 from core 1.13: the enclave agreement and a secret kept on this phone,
+/// which core's enclave backend always derives now.
 #[cfg(target_os = "ios")]
-pub const DERIVATION: &str = silentsilo_vault::DERIVATION_ECDH_P256_V1;
+pub const DERIVATION: &str = silentsilo_vault::DERIVATION_ECDH_P256_V2;
 #[cfg(not(target_os = "ios"))]
 pub const KIND: &str = silentsilo_vault::KIND_ANDROID_KEYSTORE;
 #[cfg(not(target_os = "ios"))]
@@ -103,6 +105,9 @@ impl<R: Runtime> DeviceKey<R> {
     }
     pub async fn key_state(&self, _credential_id: &str) -> Result<String, String> {
         Err(Self::ABSENT.into())
+    }
+    pub async fn holds(&self, _credential_id: &str) -> bool {
+        false
     }
     pub async fn autofill_status(&self) -> Result<AutofillStatus, String> {
         Err(Self::ABSENT.into())
@@ -260,6 +265,17 @@ impl<R: Runtime> DeviceKey<R> {
     /// the key, so one it no longer holds was taken by iOS: the passcode
     /// removed, or the faces or fingerprints changed. A change iOS leaves
     /// the key for is only found out at its next use.
+    /// Whether this phone's keychain holds the enclave key behind
+    /// `credential_id`. Asks for nothing and prompts for nothing.
+    pub async fn holds(&self, credential_id: &str) -> bool {
+        let Ok(id) = hex::decode(credential_id) else {
+            return false;
+        };
+        blocking(move || silentsilo_fido::device_enclave::holds_any(&[id]))
+            .await
+            .unwrap_or(false)
+    }
+
     pub async fn key_state(&self, credential_id: &str) -> Result<String, String> {
         let id = hex::decode(credential_id).map_err(|e| e.to_string())?;
         let usable = blocking(move || {
@@ -369,6 +385,12 @@ impl<R: Runtime> DeviceKey<R> {
         )
         .await
         .map(|_| ())
+    }
+
+    /// Only an iPhone's Face ID key has a derivation that was superseded, so
+    /// an Android phone never holds one to replace.
+    pub async fn holds(&self, _credential_id: &str) -> bool {
+        false
     }
 
     /// `ok`, `invalidated` or `missing` for a credential this phone

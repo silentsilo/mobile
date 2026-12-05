@@ -360,6 +360,56 @@ pub async fn backup_configure(
         .await
 }
 
+/// Points this phone's sender at `credential_id`, its new key for the silo,
+/// when it sends to that silo. The sender is accepted only while the key it
+/// names is in storage, so a key replaced without this would stop backup.
+/// The new key's envelope is published first, then the sender record is
+/// written again under the same id and signing key. Nothing to do when this
+/// phone sends to no silo, or to another.
+pub async fn move_sender_to_key(
+    app: &AppHandle,
+    silo: &silentsilo_vault::SiloEntry,
+    kek: &silentsilo_crypto::ContentKek,
+    credential_id: &str,
+) -> Result<(), String> {
+    let data_dir = crate::paths::data_dir(app)?;
+    let Some(file) = read_sender(&data_dir).filter(|s| s.vault_id == silo.id) else {
+        return Ok(());
+    };
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Key {
+        public_key: String,
+    }
+    let key: Key = plugin(app)
+        .call(
+            "senderKey",
+            serde_json::json!({ "vaultId": silo.id.to_string() }),
+        )
+        .await?;
+    let target = send_target(silo.id)
+        .ok_or_else(|| "This silo has no backup storage set up.".to_string())?;
+    let store = target.config.open().map_err(|e| e.to_string())?;
+    let keys = silentsilo_vault::load_fido_keys(&silo.path).map_err(|e| e.to_string())?;
+    silentsilo_sync::publish_key_envelopes(&*store, &keys, false)
+        .await
+        .map_err(|e| e.to_string())?;
+    inbox::register_sender(
+        &*store,
+        kek,
+        &SenderRecord {
+            version: INBOX_VERSION,
+            sender_id: file.sender_id,
+            public_key: key.public_key,
+            credential_id: credential_id.to_string(),
+            label: file.label,
+            created_at: now(),
+        },
+    )
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// Stops backup and forgets the signing key. The sender record is removed
 /// from storage when storage answers; if it does not, the record stays
 /// harmless, because the key that could sign for it is gone.

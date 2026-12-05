@@ -112,6 +112,9 @@ export type SecurityKeyInfo = {
   platform: boolean;
   /** The phone's own key, on the phone. Absent on desktop. */
   this_phone?: boolean;
+  /** A Face ID or Touch ID key from before the quantum protection: still
+   * opens, to be replaced on the device that holds it. */
+  superseded?: boolean;
 };
 
 export type Authenticator = "security-key" | "this-device";

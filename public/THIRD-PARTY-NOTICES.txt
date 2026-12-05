@@ -8,10 +8,10 @@ Each is listed with its version and its licence, and the full text of every
 licence follows, once per distinct text. Where a component ships its own
 copyright or NOTICE file, that file is what is reproduced here.
 
-Generated from the resolved dependency graph on 2026-11-30, for aarch64-linux-android, aarch64-apple-ios.
+Generated from the resolved dependency graph on 2026-12-05, for aarch64-linux-android, aarch64-apple-ios.
 Regenerate with: npm run notices
 
-Components: 518
+Components: 521
 
 ==============================================================================
 COMPONENTS
@@ -2082,10 +2082,15 @@ sha3 0.12.0 (crate)
   source:  https://github.com/RustCrypto/hashes
   text:    see [8] [247]
 
+shake 0.1.0 (crate)
+  licence: MIT OR Apache-2.0
+  source:  https://github.com/RustCrypto/XOFs
+  text:    see [8] [248]
+
 shlex 2.0.1 (crate)
   licence: MIT OR Apache-2.0
   source:  https://github.com/comex/rust-shlex
-  text:    see [248] [249]
+  text:    see [249] [250]
 
 signature 3.0.0 (crate)
   licence: Apache-2.0 OR MIT
@@ -2100,7 +2105,7 @@ simd_cesu8 1.2.0 (crate)
 simd-adler32 0.3.10 (crate)
   licence: MIT
   source:  https://github.com/mcountryman/simd-adler32
-  text:    see [250]
+  text:    see [251]
 
 simdutf8 0.1.5 (crate)
   licence: MIT OR Apache-2.0
@@ -2110,17 +2115,17 @@ simdutf8 0.1.5 (crate)
 siphasher 1.0.3 (crate)
   licence: MIT/Apache-2.0
   source:  https://github.com/jedisct1/rust-siphash
-  text:    see [251]
+  text:    see [252]
 
 slab 0.4.12 (crate)
   licence: MIT
   source:  https://github.com/tokio-rs/slab
-  text:    see [252]
+  text:    see [253]
 
 smallvec 1.15.2 (crate)
   licence: MIT OR Apache-2.0
   source:  https://github.com/servo/rust-smallvec
-  text:    see [24] [253]
+  text:    see [24] [254]
 
 socket2 0.6.5 (crate)
   licence: MIT OR Apache-2.0
@@ -2130,7 +2135,7 @@ socket2 0.6.5 (crate)
 spin 0.10.1 (crate)
   licence: MIT
   source:  https://github.com/mvdnes/spin-rs.git
-  text:    see [254]
+  text:    see [255]
 
 spki 0.8.1 (crate)
   licence: Apache-2.0 OR MIT
@@ -2140,7 +2145,7 @@ spki 0.8.1 (crate)
 sponge-cursor 0.1.0 (crate)
   licence: MIT OR Apache-2.0
   source:  https://github.com/RustCrypto/utils
-  text:    see [8] [255]
+  text:    see [8] [248]
 
 sqlcipher-src 420.0.0+sqlcipher-4.20.0-sqlite-3.54.1-libtomcrypt-1.18.2 (crate)
   licence: MIT AND BSD-3-Clause AND blessing AND WTFPL
@@ -2412,6 +2417,11 @@ try-lock 0.2.5 (crate)
   source:  https://github.com/seanmonstar/try-lock
   text:    see [283]
 
+turboshake 0.7.1 (crate)
+  licence: MIT OR Apache-2.0
+  source:  https://github.com/RustCrypto/XOFs
+  text:    see [8] [248]
+
 typeid 1.0.3 (crate)
   licence: MIT OR Apache-2.0
   source:  https://github.com/dtolnay/typeid
@@ -2531,6 +2541,11 @@ wry 0.57.0 (crate)
   licence: Apache-2.0 OR MIT
   source:  https://github.com/tauri-apps/wry
   text:    see [24] [302] [303]
+
+x-wing 0.1.1 (crate)
+  licence: Apache-2.0 OR MIT
+  source:  https://github.com/RustCrypto/KEMs/tree/master/x-wing
+  text:    see [8] [183]
 
 x25519-dalek 3.0.0 (crate)
   licence: BSD-3-Clause
@@ -17977,7 +17992,35 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-[248] LICENSE-APACHE
+[248] LICENSE-MIT
+------------------------------------------------------------------------------
+Copyright (c) 2026 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+[249] LICENSE-APACHE
 ------------------------------------------------------------------------------
 Copyright 2015 Nicholas Allegra (comex).
 
@@ -17993,7 +18036,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-[249] LICENSE-MIT
+[250] LICENSE-MIT
 ------------------------------------------------------------------------------
 The MIT License (MIT)
 
@@ -18017,7 +18060,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-[250] LICENSE.md
+[251] LICENSE.md
 ------------------------------------------------------------------------------
 MIT License
 
@@ -18041,7 +18084,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-[251] COPYING
+[252] COPYING
 ------------------------------------------------------------------------------
 Copyright 2012-2016 The Rust Project Developers.
 Copyright 2016-2026 Frank Denis.
@@ -18051,7 +18094,7 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 <LICENSE-MIT or http://opensource.org/licenses/MIT>, at your
 option.
 
-[252] LICENSE
+[253] LICENSE
 ------------------------------------------------------------------------------
 Copyright (c) 2019 Carl Lerche
 
@@ -18079,7 +18122,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-[253] LICENSE-MIT
+[254] LICENSE-MIT
 ------------------------------------------------------------------------------
 Copyright (c) 2018 The Servo Project Developers
 
@@ -18107,7 +18150,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-[254] LICENSE
+[255] LICENSE
 ------------------------------------------------------------------------------
 The MIT License (MIT)
 
@@ -18130,34 +18173,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-[255] LICENSE-MIT
-------------------------------------------------------------------------------
-Copyright (c) 2026 The RustCrypto Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 
 [256] LICENSE
 ------------------------------------------------------------------------------

@@ -382,6 +382,19 @@ pub async fn device_key_enroll(
     if !nothing_to_ask {
         crate::presence::require(&app, &state, &silo, Action::KeyChange).await?;
     }
+    enrol_this_phone(&app, &state, &silo, &label)
+        .await
+        .map(|_| ())
+}
+
+/// Makes this phone's key for `silo` and adds it, once whoever holds the
+/// phone has been asked. Returns the new key's credential id.
+async fn enrol_this_phone(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    silo: &SiloEntry,
+    label: &str,
+) -> Result<String, String> {
     let lock = app.state::<crate::background::BackgroundLock>();
     let _prompt = lock.prompt();
     let enrolled = app
@@ -407,14 +420,68 @@ pub async fn device_key_enroll(
             .ok_or_else(|| "Unlock the silo first.".to_string())?;
         flows::enrol_device_key(session, &key)?;
     }
-    save_device_key(&app, silo.id, &enrolled.credential_id)?;
+    save_device_key(app, silo.id, &enrolled.credential_id)?;
     crate::audit::record_off_thread(
-        &app,
+        app,
         crate::audit::event(crate::audit::codes::KEY_ADDED)
             .on(enrolled.credential_id.clone(), key.label.clone())
             .with("kind", "this phone"),
     )
-    .await
+    .await?;
+    Ok(enrolled.credential_id.clone())
+}
+
+/// Replaces this phone's Face ID key from before core 1.13, whose wrap key a
+/// copy of storage would give a future quantum computer, with a new one. In
+/// this order, so stopping anywhere leaves the silo opening and a second try
+/// finishing the job: the new key is added (skipped when this phone already
+/// has one that is not superseded), the phone's backup sender is moved to it,
+/// then every superseded key whose enclave key this phone holds is retired.
+/// The old keys are found by the keychain, not by the record of this phone's
+/// key, which the new key has already replaced.
+#[tauri::command]
+pub async fn device_key_renew(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let silo = active_silo(&state)?;
+    let device = app.state::<crate::device_key::DeviceKey<tauri::Wry>>();
+    let keys = silentsilo_vault::load_fido_keys(&silo.path).map_err(|e| e.to_string())?;
+    let mut old = Vec::new();
+    for key in keys.active().filter(|k| k.derivation_superseded()) {
+        if device.holds(&key.credential_id).await {
+            old.push((key.credential_id.clone(), key.label.clone()));
+        }
+    }
+    if old.is_empty() {
+        return Ok(());
+    }
+    crate::presence::require(&app, &state, &silo, Action::KeyChange).await?;
+
+    let current = this_phone_key(&app, &silo).filter(|id| {
+        keys.active()
+            .any(|k| &k.credential_id == id && !k.derivation_superseded())
+    });
+    let new_id = match current {
+        Some(id) => id,
+        None => {
+            let label = old.first().map(|(_, l)| l.clone()).unwrap_or_default();
+            enrol_this_phone(&app, &state, &silo, &label).await?
+        }
+    };
+
+    let kek = {
+        let sessions = state.sessions.lock().map_err(|e| e.to_string())?;
+        sessions
+            .get(&silo.id)
+            .ok_or_else(|| "Unlock the silo first.".to_string())?
+            .kek
+            .clone()
+    };
+    crate::backup::move_sender_to_key(&app, &silo, &kek, &new_id).await?;
+
+    for (credential_id, _) in old {
+        retire_key(&app, &silo, &credential_id, false).await?;
+        let _ = device.remove(&credential_id).await;
+    }
+    Ok(())
 }
 
 /// What this phone's own key can still do. Changing the fingerprints on the
@@ -936,6 +1003,8 @@ pub struct ListedKey {
     /// This phone's own key, the one removing which leaves the phone without
     /// its fingerprint unlock.
     this_phone: bool,
+    /// A Face ID or Touch ID key from before core 1.13, to be replaced.
+    superseded: bool,
 }
 
 #[tauri::command(async)]
@@ -953,6 +1022,7 @@ pub fn fido_list_keys(app: AppHandle, state: State<AppState>) -> Result<Vec<List
         .map(|k| ListedKey {
             usable: usable.contains(k.credential_id.as_str()),
             this_phone: own.as_deref() == Some(k.credential_id.as_str()),
+            superseded: k.derivation_superseded(),
             key: k.clone(),
         })
         .collect())
@@ -975,6 +1045,24 @@ pub async fn fido_remove_key(
     let silo = active_silo(&state)?;
     crate::presence::require(&app, &state, &silo, Action::KeyChange).await?;
     let is_this_phone = load_device_keys(&app).get(&silo.id) == Some(&credential_id);
+    retire_key(&app, &silo, &credential_id, is_this_phone).await?;
+    Ok(RemoveKeyOutcome {
+        withheld: Vec::new(),
+    })
+}
+
+/// Retires a key once whoever holds the phone has been asked: a tombstone
+/// here, and the next sync pass deletes its envelope from storage.
+/// `this_phone` also deletes the phone's own key and stops its backup, whose
+/// sender is valid only while that key is in storage; a renewal that moved
+/// the sender first passes false and deletes the old key itself.
+async fn retire_key(
+    app: &AppHandle,
+    silo: &SiloEntry,
+    credential_id: &str,
+    this_phone: bool,
+) -> Result<(), String> {
+    let credential_id = credential_id.to_string();
     let mut keys = silentsilo_vault::load_fido_keys(&silo.path).map_err(|e| e.to_string())?;
     let Some(key) = keys
         .keys
@@ -999,7 +1087,7 @@ pub async fn fido_remove_key(
         .map(|k| k.label.clone())
         .unwrap_or_default();
     crate::audit::record_off_thread(
-        &app,
+        app,
         crate::audit::event(crate::audit::codes::KEY_REMOVED).on(credential_id.clone(), label),
     )
     .await?;
@@ -1007,21 +1095,19 @@ pub async fn fido_remove_key(
         .map_err(|e| e.to_string())?;
     // The key is gone either way; a guard that failed is done again by the
     // next sync pass.
-    if let Err(e) = guard_after_removal(&silo) {
+    if let Err(e) = guard_after_removal(silo) {
         eprintln!("[keys] the local key envelope is still under the removed key: {e}");
     }
-    if is_this_phone {
+    if this_phone {
         let _ = app
             .state::<crate::device_key::DeviceKey<tauri::Wry>>()
             .remove(&credential_id)
             .await;
         // Its items would be refused from now on anyway: the sender is
         // valid only while this key is in storage.
-        let _ = crate::backup::stop(&app).await;
+        let _ = crate::backup::stop(app).await;
     }
-    Ok(RemoveKeyOutcome {
-        withheld: Vec::new(),
-    })
+    Ok(())
 }
 
 /// With no key left that opens the silo here, the local key envelope goes
