@@ -1530,6 +1530,21 @@ mod key_tests {
 
     const PASSWORD: &str = "lantern-gravel-oxidize-tuba";
 
+    /// Stands in for the phone's Keystore or Keychain on a test host with no
+    /// keyring (Linux CI, a Mac over SSH). Windows keeps DPAPI.
+    fn host_protector() {
+        struct Flip;
+        impl silentsilo_vault::LocalProtector for Flip {
+            fn protect(&self, data: &[u8]) -> Option<Vec<u8>> {
+                Some(data.iter().map(|b| b ^ 0x5a).collect())
+            }
+            fn unprotect(&self, data: &[u8]) -> Option<Vec<u8>> {
+                self.protect(data)
+            }
+        }
+        let _ = silentsilo_vault::set_local_protector(Box::new(Flip));
+    }
+
     fn silo_at(root: &std::path::Path, id: Uuid) -> SiloEntry {
         SiloEntry {
             id,
@@ -1596,6 +1611,7 @@ mod key_tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("silo");
         let id = Uuid::new_v4();
+        host_protector();
         silentsilo_vault::save_credentials(&LocalVaultAuth {
             vault_id: id,
             device_secret: "secret-a".into(),
