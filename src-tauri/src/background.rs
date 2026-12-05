@@ -246,6 +246,30 @@ pub fn lock_all(app: &AppHandle) {
 /// The longest a lock waits for unsent changes to go out.
 const PUSH_LIMIT: Duration = Duration::from_secs(20);
 
+/// Locks `silo` after a pass learned that the key its session was opened
+/// with was removed on another device (core's `opened_key_removed`). The
+/// pass just sent what was saved, so nothing waits.
+pub(crate) fn lock_for_removed_key(app: &AppHandle, silo: &SiloEntry) {
+    let state = app.state::<AppState>();
+    app.state::<crate::presence::Presence>().forget(silo.id);
+    crate::password::cancel_ask(app);
+    if state
+        .close_session(&MobileHost(app.clone()), silo.id)
+        .is_ok()
+    {
+        let _ = app.emit(
+            "silo-key-removed-locked",
+            serde_json::json!({ "id": silo.id.to_string(), "name": silo.name }),
+        );
+    }
+    let _ = state.sweep_scratch();
+    if state.open_silo_ids().is_empty() {
+        tauri::async_runtime::spawn(silentsilo_vault::forget_cloud_sign_ins());
+    }
+    crate::viewer::wipe_opened(app);
+    clear_clipboard(app);
+}
+
 /// Locks without sending first: for a deadline already past, and whenever
 /// the user is looking. What was not sent goes at the next unlock.
 fn close_all(app: &AppHandle) {
@@ -537,6 +561,14 @@ pub async fn run_pass(
         }
     };
     let outcome = app.state::<PassCancel>().run(kind, pass).await;
+    if let Some(Ok(report)) = &outcome
+        && report.opened_key_removed
+    {
+        let (app, silo) = (app.clone(), silo.clone());
+        let _ =
+            tauri::async_runtime::spawn_blocking(move || lock_for_removed_key(&app, &silo)).await;
+        return outcome;
+    }
     match &outcome {
         // Outside the cancel: a pass that finished stays finished. Not on
         // the way out, whose time is for the push.
@@ -930,5 +962,49 @@ mod pass_cancel_tests {
             cancel.back_on_screen();
             assert_eq!(cancel.run(PassKind::WayOut, async { 8 }).await, Some(8));
         });
+    }
+}
+
+#[cfg(test)]
+mod removed_key_tests {
+    /// Every pass goes through `run_pass`, which locks a silo whose own key
+    /// was removed elsewhere. A second caller of core's pass would skip that
+    /// lock without anything failing.
+    #[test]
+    fn every_pass_locks_a_silo_whose_key_went() {
+        let source = include_str!("background.rs").replace("\r\n", "\n");
+        let app_code = &source[..source.find("#[cfg(test)]").unwrap()];
+        let start = app_code.find("pub async fn run_pass(").unwrap();
+        let run_pass = &app_code[start..start + app_code[start..].find("\n}\n").unwrap()];
+        assert!(run_pass.contains("report.opened_key_removed"));
+        assert!(run_pass.contains("lock_for_removed_key"));
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut dirs = vec![src];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let source = std::fs::read_to_string(&path)
+                        .unwrap()
+                        .replace("\r\n", "\n");
+                    let code = source.split("#[cfg(test)]").next().unwrap();
+                    let calls = code.matches("silentsilo_app::run_sync_pass(").count()
+                        + code.matches("silentsilo_app::sync_now(").count();
+                    let allowed = if path.ends_with("background.rs") {
+                        2
+                    } else {
+                        0
+                    };
+                    assert_eq!(
+                        calls,
+                        allowed,
+                        "{} calls core's pass itself",
+                        path.display()
+                    );
+                }
+            }
+        }
     }
 }

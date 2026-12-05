@@ -206,11 +206,14 @@ export default function App() {
     // An organisation's silo whose activity log could not be written locks
     // itself; the action that tried says why.
     const unlistenAudit = listen("silo-audit-locked", recheck);
+    // Its key was removed on another device; RemovedKeyNotice says so.
+    const unlistenKey = listen("silo-key-removed-locked", recheck);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
       void unlisten.then((stop) => stop());
       void unlistenAudit.then((stop) => stop());
+      void unlistenKey.then((stop) => stop());
     };
   }, [open, refresh]);
 
@@ -218,6 +221,7 @@ export default function App() {
     <ToastProvider>
       <RecoveryCodeKeeper open={open}>{render()}</RecoveryCodeKeeper>
       <PasswordConfirm />
+      <RemovedKeyNotice />
     </ToastProvider>
   );
 
@@ -664,4 +668,18 @@ function OpenSiloScreens({
       {parked && detailScreen()}
     </>
   );
+}
+
+/// Says why a silo just locked: the key it was opened with was removed on
+/// another device, and a sync pass here learned it. Inside the toasts, which
+/// the screen that held the silo is not any more.
+function RemovedKeyNotice() {
+  const toast = useToast();
+  useEffect(() => {
+    const unlisten = listen<{ name: string }>("silo-key-removed-locked", (event) =>
+      toast(t("silo.key_removed_locked", { name: event.payload.name })),
+    );
+    return () => void unlisten.then((stop) => stop());
+  }, [toast]);
+  return null;
 }

@@ -2526,6 +2526,17 @@ export const silo = {
     "pt-BR": "Não lidas desta vez: {names}. Faltam os eventos que só elas têm.",
     pl: "Tym razem nieodczytane: {names}. Brakuje zdarzeń, które są tylko tam.",
   },
+  "silo.key_removed_locked": {
+    note: "Toast: the key (this phone's fingerprint or face key, a security key, or another device's key) this silo was unlocked with was removed from the silo on another device, so the app locked the silo here. {name}: the silo. 'Key' is anything that unlocks: es 'llave'.",
+    en: "“{name}” was locked: the key it was opened with was removed on another device. Open it with another key or its unlock password.",
+    ro: "„{name}” a fost blocat: cheia cu care a fost deschis a fost scoasă de pe alt dispozitiv. Deschide-l cu altă cheie sau cu parola de deblocare.",
+    de: "„{name}“ wurde gesperrt: Der Schlüssel, mit dem es geöffnet wurde, wurde auf einem anderen Gerät entfernt. Öffne es mit einem anderen Schlüssel oder mit seinem Entsperrpasswort.",
+    fr: "« {name} » a été verrouillé : la clé avec laquelle il a été ouvert a été retirée sur un autre appareil. Ouvrez-le avec une autre clé ou avec son mot de passe de déverrouillage.",
+    es: "«{name}» se ha bloqueado: la llave con la que se abrió se quitó en otro dispositivo. Ábrelo con otra llave o con su contraseña de desbloqueo.",
+    it: "«{name}» è stato bloccato: la chiave con cui era stato aperto è stata rimossa su un altro dispositivo. Aprilo con un’altra chiave o con la sua password di sblocco.",
+    "pt-BR": "“{name}” foi bloqueado: a chave com que ele foi aberto foi removida em outro dispositivo. Abra-o com outra chave ou com a senha de desbloqueio.",
+    pl: "Silos „{name}” został zablokowany: klucz, którym go otwarto, został usunięty na innym urządzeniu. Otwórz go innym kluczem albo hasłem odblokowania.",
+  },
   "silo.activity_refused": {
     note: "Warning on the activity log screen: parts of the log carry a check that fails, so someone outside the silo (for example whoever runs the storage) wrote them, and they are not shown. {count} is the number of parts.",
     en: { one: "One part of the log was not written by this silo's devices and is left out.", other: "{count} parts of the log were not written by this silo's devices and are left out." },
