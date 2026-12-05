@@ -406,4 +406,6 @@ export type AuditEntry = {
   o?: string;
   l?: string;
   x?: Record<string, unknown>;
+  /** From a part of the log nothing proves this silo wrote. */
+  unproven?: boolean;
 };

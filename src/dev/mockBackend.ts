@@ -403,6 +403,8 @@ const handlers: Record<string, Handler> = {
       names: { d1: PHONE_NAME, d2: "Office PC" },
       unreadable: 0,
       copies_unread: [],
+      refused: 0,
+      unproven: 0,
     };
   },
   cloud_sign_in: async (args) => {

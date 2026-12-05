@@ -315,6 +315,21 @@ pub struct ActivityPage {
     names: HashMap<String, String>,
     unreadable: usize,
     copies_unread: Vec<String>,
+    /// Parts of the log left out: their check fails, so storage wrote them.
+    refused: usize,
+    /// Parts read that nothing proves this silo wrote; their events carry
+    /// `unproven`.
+    unproven: usize,
+}
+
+/// How many parts of the log were left out, and how many nothing proves.
+fn doubts(devices: &[silentsilo_app::audit_read::DeviceTrail]) -> (usize, usize) {
+    devices.iter().fold((0, 0), |(refused, unproven), d| {
+        (
+            refused + d.refused_segments.len(),
+            unproven + d.unproven_segments.len(),
+        )
+    })
 }
 
 /// The newest this many: a phone reads the recent past, the computer the
@@ -354,17 +369,38 @@ pub async fn audit_read(app: AppHandle) -> Result<ActivityPage, String> {
                 .collect()
         })
         .unwrap_or_default();
+    let (refused, unproven) = doubts(&read.devices);
     Ok(ActivityPage {
         entries: read.entries.into_iter().take(ACTIVITY_LIMIT).collect(),
         names,
         unreadable: read.unreadable,
         copies_unread: read.copies_unread,
+        refused,
+        unproven,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parts_left_out_and_parts_unproven_are_counted_across_devices() {
+        use silentsilo_app::audit_read::DeviceTrail;
+        let devices = [
+            DeviceTrail {
+                refused_segments: vec![2, 5],
+                ..DeviceTrail::default()
+            },
+            DeviceTrail {
+                unproven_segments: vec![0],
+                refused_segments: vec![1],
+                ..DeviceTrail::default()
+            },
+        ];
+        assert_eq!(doubts(&devices), (3, 1));
+        assert_eq!(doubts(&[]), (0, 0));
+    }
 
     #[test]
     fn a_copy_is_logged_as_what_it_was() {

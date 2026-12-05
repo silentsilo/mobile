@@ -775,6 +775,17 @@ export const errors = {
     "pt-BR": "Este arquivo não está mais anexado a nenhum item.",
     pl: "Ten plik nie jest już załączony do żadnego wpisu.",
   },
+  "err.attachment_incomplete": {
+    note: "Error from the app's backend: an attached file decrypted to a different length than its entry recorded, so it was not opened.",
+    en: "An attached file is not what was attached: it may have been damaged in storage.",
+    ro: "Un fișier atașat nu mai e cel atașat: poate a fost deteriorat în stocare.",
+    de: "Eine angehängte Datei ist nicht mehr die angehängte: Sie wurde im Speicher vielleicht beschädigt.",
+    fr: "Un fichier joint n’est plus celui qui a été joint : il a peut-être été endommagé dans le stockage.",
+    es: "Un archivo adjunto ya no es el que se adjuntó: puede que se haya dañado en el almacenamiento.",
+    it: "Un file allegato non è più quello allegato: potrebbe essersi danneggiato nello spazio di archiviazione.",
+    "pt-BR": "Um arquivo anexado não é mais o que foi anexado: pode ter sido danificado no armazenamento.",
+    pl: "Załączony plik nie jest już tym, który załączono: mógł zostać uszkodzony w magazynie.",
+  },
   "err.unlock_first": {
     note: "Error message from the app's backend, shown in a toast or under a form. ",
     en: "Unlock the silo first.",

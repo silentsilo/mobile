@@ -32,6 +32,7 @@ import { api } from "../api";
 import { byDay, describe, KIND_CODES, KIND_LABELS, type ActivityIcon, type ActivityKind } from "../shared/activityEvents";
 import { formatAppError } from "../shared/errors";
 import type { AuditEntry } from "../shared/types";
+import { doubtNotices } from "../shared/activityDoubts";
 import { EmptyState, Notice, Skeleton, TopBar } from "../ui/chrome";
 import { dateLocale, t, useLocale } from "../i18n";
 
@@ -77,6 +78,7 @@ export function Activity({ onBack }: { onBack: () => void }) {
   const [entries, setEntries] = useState<AuditEntry[] | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
   const [unread, setUnread] = useState<string[]>([]);
+  const [doubts, setDoubts] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [kind, setKind] = useState<ActivityKind | null>(null);
 
@@ -86,6 +88,7 @@ export function Activity({ onBack }: { onBack: () => void }) {
         setEntries(page.entries);
         setNames(page.names);
         setUnread(page.copies_unread);
+        setDoubts(doubtNotices(page.refused, page.unproven));
       },
       (e) => setError(formatAppError(e)),
     );
@@ -126,6 +129,11 @@ export function Activity({ onBack }: { onBack: () => void }) {
       <div className="screen-body tight" style={{ gap: 0, paddingTop: 0 }}>
         {error && <Notice tone="error">{error}</Notice>}
         {unread.length > 0 && <Notice tone="warning">{t("silo.activity_copies_unread", { names: unread.join(", ") })}</Notice>}
+        {doubts.map((said) => (
+          <Notice key={said} tone="warning">
+            {said}
+          </Notice>
+        ))}
         {!entries && !error && <Skeleton rows={6} />}
         {entries && entries.length === 0 && <EmptyState icon={<ScrollText size={26} />} title={t("silo.activity_empty")} />}
         {days.map((day) => (
@@ -135,7 +143,9 @@ export function Activity({ onBack }: { onBack: () => void }) {
               {day.events.map((e) => {
                 const d = describe(e);
                 const Icon = ICONS[d.icon];
-                const meta = [time(e.t), names[e.device], d.via].filter(Boolean).join(" · ");
+                const meta = [time(e.t), names[e.device], d.via, e.unproven ? t("silo.activity_unproven_mark") : null]
+                  .filter(Boolean)
+                  .join(" · ");
                 return (
                   <li key={`${e.device}:${e.i}`} className={`activity-event${d.tone === "notice" ? " is-notice" : ""}`}>
                     <span className="activity-icon" aria-hidden>

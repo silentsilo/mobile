@@ -269,11 +269,15 @@ pub async fn password_open_attachment(
     let _ = blob_key;
     let blob_id = Uuid::parse_str(&blob_id).map_err(|e| e.to_string())?;
     let silo = active_silo(&state)?;
-    let (entry_id, protected, blob_key) =
-        attachment_owner(&state, blob_id)?.ok_or(silentsilo_core::coded!(
-            "err.attachment_gone",
-            "This file is no longer attached to an entry."
-        ))?;
+    let Owner {
+        entry_id,
+        protected,
+        blob_key,
+        size_bytes,
+    } = attachment_owner(&state, blob_id)?.ok_or(silentsilo_core::coded!(
+        "err.attachment_gone",
+        "This file is no longer attached to an entry."
+    ))?;
     if protected {
         crate::presence::require_entry(&app, &state, &silo, entry_id).await?;
     }
@@ -327,10 +331,15 @@ pub async fn password_open_attachment(
         .map_err(|_| "This file's key could not be read, so it cannot be opened.".to_string())?;
     let target = dest.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        silentsilo_crypto::decrypt_blob(&blob_path, &target, &key, blob_id).map_err(|e| {
-            let _ = std::fs::remove_file(&target);
-            e.to_string()
-        })
+        silentsilo_crypto::decrypt_blob(&blob_path, &target, &key, blob_id)
+            .map_err(|e| e.to_string())
+            .and_then(|_| {
+                let decrypted = std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+                attachment_whole(decrypted, size_bytes)
+            })
+            .inspect_err(|_| {
+                let _ = std::fs::remove_file(&target);
+            })
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -338,12 +347,48 @@ pub async fn password_open_attachment(
     hand_over(&app, dest, mime, how.as_deref()).await
 }
 
-/// The entry an attached file belongs to, whether it asks first, and the
-/// file's wrapped key as that entry stores it.
-fn attachment_owner(
-    state: &AppState,
-    blob_id: Uuid,
-) -> Result<Option<(Uuid, bool, String)>, String> {
+/// Whether an attachment decrypted to the length its entry recorded. A blob
+/// cut down to its header has no chunk tag to fail, so it decrypts to
+/// nothing: the entry, sealed under the silo's key, says how much there
+/// was. Every release has recorded it; an entry without it is not checked.
+fn attachment_whole(decrypted: u64, recorded: Option<i64>) -> Result<(), String> {
+    match recorded {
+        Some(size) if u64::try_from(size).ok() != Some(decrypted) => Err(silentsilo_core::coded!(
+            "err.attachment_incomplete",
+            "An attached file is not what was attached: it may have been damaged in storage."
+        )
+        .into()),
+        _ => Ok(()),
+    }
+}
+
+/// An attachment of `entry` by blob id: its wrapped key and recorded size.
+fn attachment_in(entry: &serde_json::Value, blob_id: &str) -> Option<(String, Option<i64>)> {
+    let attachment = entry
+        .get("attachments")
+        .and_then(|a| a.as_array())
+        .into_iter()
+        .flatten()
+        .find(|a| a.get("blob_id").and_then(|b| b.as_str()) == Some(blob_id))?;
+    let key = attachment.get("blob_key").and_then(|k| k.as_str())?;
+    Some((
+        key.to_string(),
+        attachment.get("size_bytes").and_then(|s| s.as_i64()),
+    ))
+}
+
+/// The entry an attached file belongs to, and what it says of the file.
+struct Owner {
+    entry_id: Uuid,
+    /// The entry asks for the key first.
+    protected: bool,
+    /// The file's key, wrapped, as the entry stores it.
+    blob_key: String,
+    /// The size the entry recorded, when it did.
+    size_bytes: Option<i64>,
+}
+
+fn attachment_owner(state: &AppState, blob_id: Uuid) -> Result<Option<Owner>, String> {
     let entries = state.with_vfs(|_session, vfs| vfs.list_passwords())?;
     let wanted = blob_id.to_string();
     for raw in entries {
@@ -353,19 +398,13 @@ fn attachment_owner(
         let Some(id) = crate::withheld::id_of(&entry) else {
             continue;
         };
-        let key = entry
-            .get("attachments")
-            .and_then(|a| a.as_array())
-            .into_iter()
-            .flatten()
-            .find(|a| a.get("blob_id").and_then(|b| b.as_str()) == Some(wanted.as_str()))
-            .and_then(|a| a.get("blob_key").and_then(|k| k.as_str()));
-        if let Some(key) = key {
-            return Ok(Some((
-                id,
-                crate::withheld::is_protected(&entry),
-                key.to_string(),
-            )));
+        if let Some((blob_key, size_bytes)) = attachment_in(&entry, &wanted) {
+            return Ok(Some(Owner {
+                entry_id: id,
+                protected: crate::withheld::is_protected(&entry),
+                blob_key,
+                size_bytes,
+            }));
         }
     }
     Ok(None)
@@ -439,5 +478,31 @@ async fn hand_over(
         let _ = (app, mime, how);
         let _ = std::fs::remove_file(dest);
         Err("This build cannot open files in other apps.".into())
+    }
+}
+
+#[cfg(test)]
+mod attachment_tests {
+    use super::{attachment_in, attachment_whole};
+
+    #[test]
+    fn the_size_comes_from_the_entry_that_holds_the_file() {
+        let entry = serde_json::json!({ "attachments": [
+            { "blob_id": "a", "name": "x.pdf", "size_bytes": 6, "blob_key": "ka" },
+            { "blob_id": "b", "name": "y.pdf", "blob_key": "kb" },
+        ]});
+        assert_eq!(attachment_in(&entry, "a"), Some(("ka".into(), Some(6))));
+        assert_eq!(attachment_in(&entry, "b"), Some(("kb".into(), None)));
+        assert_eq!(attachment_in(&entry, "c"), None);
+    }
+
+    /// Storage can cut a blob down to its header, which decrypts to nothing.
+    #[test]
+    fn only_the_recorded_length_is_whole() {
+        assert!(attachment_whole(6, Some(6)).is_ok());
+        assert!(attachment_whole(0, Some(0)).is_ok());
+        assert!(attachment_whole(0, Some(6)).is_err());
+        assert!(attachment_whole(7, Some(6)).is_err());
+        assert!(attachment_whole(0, None).is_ok());
     }
 }

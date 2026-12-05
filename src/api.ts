@@ -390,7 +390,14 @@ export const api = {
   setAuditLog: (enabled: boolean) => invoke<AuditStatus>("audit_set_enabled", { enabled }),
   /** The newest events of the open silo's log, from here and every copy. */
   readActivity: () =>
-    invoke<{ entries: AuditEntry[]; names: Record<string, string>; unreadable: number; copies_unread: string[] }>("audit_read"),
+    invoke<{
+      entries: AuditEntry[];
+      names: Record<string, string>;
+      unreadable: number;
+      copies_unread: string[];
+      refused: number;
+      unproven: number;
+    }>("audit_read"),
 
   rootFolder: () => invoke<FolderEntry>("vault_root_folder"),
   listFolder: (folderId: string) => invoke<VaultEntry[]>("vault_list_folder", { folderId }),
