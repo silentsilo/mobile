@@ -8,7 +8,7 @@ Each is listed with its version and its licence, and the full text of every
 licence follows, once per distinct text. Where a component ships its own
 copyright or NOTICE file, that file is what is reproduced here.
 
-Generated from the resolved dependency graph on 2026-12-05, for aarch64-linux-android, aarch64-apple-ios.
+Generated from the resolved dependency graph on 2026-12-06, for aarch64-linux-android, aarch64-apple-ios.
 Regenerate with: npm run notices
 
 Components: 521
