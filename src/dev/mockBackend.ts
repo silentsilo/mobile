@@ -103,6 +103,8 @@ let joined = scenario === "locked" || scenario === "unlocked";
 let unlocked = scenario === "unlocked";
 // Per silo, so the second one does not answer with the first one's settings.
 let audit = { enabled: false, kept: false, organisation: false, retention_days: null, waiting: 0 };
+// The age limit for earlier versions, as the storage page last set it.
+let versionsAge: number | null = null;
 
 const settings: Record<string, { lockAfter: number; screenOff: boolean }> = {
   "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0": { lockAfter: 30, screenOff: true },
@@ -571,6 +573,25 @@ const handlers: Record<string, Handler> = {
   file_on_phone: async (args) => args.fileId !== "g3",
   file_open_with: async () => {
     await wait(2500);
+  },
+  // Every file has two earlier versions, one from another device.
+  file_versions: (args) => {
+    const now = Math.floor(Date.now() / 1000);
+    const id = String(args.fileId);
+    return [
+      { blob_id: `${id}-v3`, at: now - 3600, device: "Pixel 10 Pro", is_this_device: true, size_bytes: 52_000, current: true, available: true },
+      { blob_id: `${id}-v2`, at: now - 86_400 * 2, device: "Desk", is_this_device: false, size_bytes: 48_500, current: false, available: true },
+      { blob_id: `${id}-v1`, at: now - 86_400 * 9, device: "Pixel 10 Pro", is_this_device: true, size_bytes: 31_200, current: false, available: true },
+    ];
+  },
+  file_version_open_with: async () => {
+    await wait(800);
+    return true;
+  },
+  file_version_restore: () => undefined,
+  versions_settings: () => ({ max_age_days: versionsAge, kept: 10, bytes_per_copy: [["Home NAS", 18_400_000]] }),
+  versions_set_max_age: (args) => {
+    versionsAge = (args.maxAgeDays as number | null) ?? null;
   },
   silo_switch: (args) => {
     silo = silos.find((s) => s.id === args.siloId) ?? silo;

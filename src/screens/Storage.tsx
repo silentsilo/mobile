@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type CopyView, type StorageView, type StoreConfigInput } from "../api";
+import { api, type CopyView, type StorageView, type StoreConfigInput, type VersionsSettings } from "../api";
 import { formatBytes } from "../shared/format";
 import { formatAppError } from "../shared/errors";
 import { t, useLocale } from "../i18n";
@@ -252,6 +252,8 @@ export function Storage({ onBack }: { onBack: () => void }) {
           </div>
         )}
 
+        {main && !editing && <EarlierVersions />}
+
         {adding && (
           <>
             <StorageForm submitLabel={t("silo.add_this_copy")} busyLabel={t("silo.checking_storage")} onSubmit={add} />
@@ -283,6 +285,78 @@ export function Storage({ onBack }: { onBack: () => void }) {
           {t("common.cancel")}
         </button>
       </Sheet>
+    </div>
+  );
+}
+
+/** How long earlier versions stay; `null` keeps them (the default). */
+const AGE_CHOICES: { days: number | null; label: () => string }[] = [
+  { days: null, label: () => t("silo.versions_age_never") },
+  { days: 30, label: () => t("silo.versions_age_30") },
+  { days: 90, label: () => t("silo.versions_age_90") },
+  { days: 365, label: () => t("silo.versions_age_365") },
+];
+
+/** Earlier versions of files: how many are kept, the silo's optional age
+ * limit (the same on every device), and what they take on each copy. */
+function EarlierVersions() {
+  const toast = useToast();
+  const [settings, setSettings] = useState<VersionsSettings | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(() => {
+    api.versionsSettings().then(setSettings, () => setSettings(null));
+  }, []);
+  useEffect(load, [load]);
+
+  if (!settings) return null;
+
+  const change = async (value: string) => {
+    setSaving(true);
+    try {
+      await api.setVersionsMaxAge(value === "never" ? null : Number.parseInt(value, 10));
+      load();
+    } catch (e) {
+      toast(formatAppError(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <span className="label" style={{ padding: "0 4px" }}>
+        {t("silo.versions_title")}
+      </span>
+      <p className="hint small" style={{ padding: "0 4px" }}>
+        {t("silo.versions_intro", { count: settings.kept })}
+      </p>
+      <label className="label" htmlFor="versions-age" style={{ padding: "0 4px" }}>
+        {t("silo.versions_age")}
+      </label>
+      <div className="input">
+        <select
+          id="versions-age"
+          value={settings.max_age_days === null ? "never" : String(settings.max_age_days)}
+          disabled={saving}
+          onChange={(e) => void change(e.target.value)}
+          style={{ flex: 1, minWidth: 0, border: "none", background: "transparent", font: "inherit", color: "inherit" }}
+        >
+          {AGE_CHOICES.map((c) => (
+            <option key={String(c.days)} value={c.days === null ? "never" : String(c.days)}>
+              {c.label()}
+            </option>
+          ))}
+        </select>
+      </div>
+      {settings.bytes_per_copy.map(([label, bytes]) => (
+        <p key={label} className="hint small" style={{ padding: "0 4px" }}>
+          {t("silo.versions_space", { copy: label, size: formatBytes(bytes) })}
+        </p>
+      ))}
+      <p className="hint small" style={{ padding: "0 4px" }}>
+        {t("silo.versions_hint")}
+      </p>
     </div>
   );
 }

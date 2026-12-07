@@ -28,6 +28,7 @@ mod qr;
 #[cfg(mobile)]
 mod secrets;
 mod security_key;
+mod versions;
 mod viewer;
 mod withheld;
 
@@ -194,6 +195,11 @@ pub fn run() {
             incoming::vault_create_folder,
             incoming::share_to_inbox,
             viewer::file_open_with,
+            viewer::file_version_open_with,
+            versions::file_versions,
+            versions::file_version_restore,
+            versions::versions_settings,
+            versions::versions_set_max_age,
             viewer::file_on_phone,
             viewer::password_open_attachment,
             manage::vault_rename_file,

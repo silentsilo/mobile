@@ -64,6 +64,18 @@ export type TrashedEntry = {
   kind: string;
 };
 
+export type FileVersion = {
+  blob_id: string;
+  at: number;
+  device: string | null;
+  is_this_device: boolean;
+  size_bytes: number;
+  current: boolean;
+  available: boolean;
+};
+
+export type VersionsSettings = { max_age_days: number | null; kept: number; bytes_per_copy: [string, number][] };
+
 export type ICloudStatus = { supported: boolean; found: boolean; folders: string[] };
 
 export type CloudKind = "onedrive" | "dropbox" | "google-drive";
@@ -411,6 +423,15 @@ export const api = {
   openWith: (fileId: string, how: HandOverHow = "open") => invoke<boolean>("file_open_with", { fileId, how }),
   /** Whether the file is on this phone or only in storage. */
   fileOnPhone: (fileId: string) => invoke<boolean>("file_on_phone", { fileId }),
+  /** A file's versions, the current one first. */
+  fileVersions: (fileId: string) => invoke<FileVersion[]>("file_versions", { fileId }),
+  /** An earlier version out of the silo, as `openWith` does for the file. */
+  versionOpenWith: (fileId: string, blobId: string, name: string, how: HandOverHow = "open") =>
+    invoke<boolean>("file_version_open_with", { fileId, blobId, name, how }),
+  /** Makes an earlier version the file's content again. */
+  restoreVersion: (fileId: string, blobId: string) => invoke<void>("file_version_restore", { fileId, blobId }),
+  versionsSettings: () => invoke<VersionsSettings>("versions_settings"),
+  setVersionsMaxAge: (maxAgeDays: number | null) => invoke<void>("versions_set_max_age", { maxAgeDays }),
   /** A password entry's attached file, the same ways. */
   openAttachment: (entry: PasswordEntry, attachment: PasswordAttachment, how: HandOverHow = "open") =>
     invoke<boolean>("password_open_attachment", {

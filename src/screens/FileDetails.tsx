@@ -1,7 +1,7 @@
-import { Check, CloudDownload, Download, Eye, Folder, FolderInput, Pencil, Share2, SquareArrowOutUpRight, Star, Trash2 } from "lucide-react";
+import { Check, CloudDownload, Download, Eye, Folder, FolderInput, History, Pencil, RotateCcw, Share2, SquareArrowOutUpRight, Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api } from "../api";
+import { api, type FileVersion } from "../api";
 import { formatAppError } from "../shared/errors";
 import { formatBytes, formatDate } from "../shared/format";
 import type { FileEntry, FolderEntry } from "../shared/types";
@@ -15,6 +15,16 @@ import { t, useLocale } from "../i18n";
 /** A small image already on the phone is drawn at the top; anything larger
  * waits for Preview, so opening the page decrypts nothing big. */
 const THUMB_LIMIT = 10 * 1024 * 1024;
+
+/** `name.ext` → `name (2026-12-07 10.42).ext`: a saved version says when it was. */
+export function versionFileName(name: string, at: number): string {
+  const d = new Date(at * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}`;
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return `${name} (${stamp})`;
+  return `${name.slice(0, dot)} (${stamp})${name.slice(dot)}`;
+}
 
 /** "PDF", "JPG": the extension, or the type's second half without one. */
 function typeLabel(file: FileEntry): string {
@@ -54,11 +64,19 @@ export function FileDetails({
   const [renaming, setRenaming] = useState(false);
   const [newName, setNewName] = useState(file.name);
   const [moving, setMoving] = useState(false);
+  const [versions, setVersions] = useState<FileVersion[] | null>(null);
+  const [version, setVersion] = useState<FileVersion | null>(null);
+  const [confirmRestore, setConfirmRestore] = useState(false);
+  const [versionBusy, setVersionBusy] = useState(false);
 
   useEffect(() => {
     api.fileOnPhone(file.id).then(setOnPhone, () => setOnPhone(null));
     api.listAllFolders().then(setFolders, () => setFolders(null));
   }, [file.id]);
+  // Read again when the content changes: an edit or a restore adds one.
+  useEffect(() => {
+    api.fileVersions(file.id).then(setVersions, () => setVersions([]));
+  }, [file.id, file.blob_id]);
   useEffect(() => {
     const stop = listen<{ file_id: string; done: number; total: number }>("file-download", (event) => {
       if (event.payload.file_id === file.id) setDownload(event.payload);
@@ -133,6 +151,50 @@ export function FileDetails({
       toast(formatAppError(e));
     }
   };
+
+  const versionHandOver = async (how: HandOverHow) => {
+    if (!version) return;
+    setVersionBusy(true);
+    try {
+      const done = await api.versionOpenWith(file.id, version.blob_id, versionFileName(file.name, version.at), how);
+      if (done && how === "save") toast(t("files.saved_to_phone"));
+    } catch (e) {
+      toast(formatAppError(e));
+    } finally {
+      setVersionBusy(false);
+    }
+  };
+
+  const restoreVersion = async () => {
+    if (!version) return;
+    setVersionBusy(true);
+    try {
+      await api.restoreVersion(file.id, version.blob_id);
+      toast(t("files.version_restored"));
+      setVersion(null);
+      setConfirmRestore(false);
+      const list = await api.fileVersions(file.id);
+      setVersions(list);
+      const now = list.find((v) => v.current);
+      if (now) setFile({ ...file, blob_id: now.blob_id, size_bytes: now.size_bytes, updated_at: Math.floor(Date.now() / 1000) });
+      onChanged();
+    } catch (e) {
+      toast(formatAppError(e));
+    } finally {
+      setVersionBusy(false);
+    }
+  };
+
+  const earlier = (versions ?? []).filter((v) => !v.current && v.available);
+  const deviceOf = (v: FileVersion) =>
+    v.is_this_device ? t("files.version_this_device") : (v.device ?? t("files.version_other_device"));
+
+  const versionAction = (how: HandOverHow, Icon: typeof Download, label: string) => (
+    <button className="file-action" disabled={versionBusy} onClick={() => void versionHandOver(how)}>
+      <Icon size={22} />
+      <span>{label}</span>
+    </button>
+  );
 
   const downloading =
     busy && download && download.total > 0 && download.done < download.total
@@ -233,6 +295,41 @@ export function FileDetails({
           ))}
         </div>
 
+        {versions !== null && (
+          <div className="panel" aria-label={t("files.versions")}>
+            <div className="row" style={{ minHeight: 48, gap: 12 }}>
+              <History size={20} color="var(--text-muted)" />
+              <span className="row-title">{t("files.versions")}</span>
+            </div>
+            {earlier.length === 0 ? (
+              <div className="row divide" style={{ minHeight: 52 }}>
+                <span className="hint small" style={{ whiteSpace: "normal" }}>
+                  {t("files.versions_none")}
+                </span>
+              </div>
+            ) : (
+              earlier.map((v) => (
+                <button
+                  key={v.blob_id}
+                  className="row divide"
+                  style={{ minHeight: 60 }}
+                  onClick={() => {
+                    setConfirmRestore(false);
+                    setVersion(v);
+                  }}
+                >
+                  <span className="row-text" style={{ gap: 3 }}>
+                    <span className="row-title">{formatDate(v.at)}</span>
+                    <span className="muted small">
+                      {deviceOf(v)} · {formatBytes(v.size_bytes)}
+                    </span>
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
+
         <div className="panel">
           <button className="row" style={{ minHeight: 56 }} onClick={() => setRenaming(true)}>
             <Pencil size={20} color="var(--accent-text)" />
@@ -248,6 +345,41 @@ export function FileDetails({
           </button>
         </div>
       </div>
+
+      <Sheet open={version !== null} onClose={() => setVersion(null)} title={version ? formatDate(version.at) : undefined}>
+        {version && (
+          <>
+            <p className="muted small">
+              {deviceOf(version)} · {formatBytes(version.size_bytes)}
+            </p>
+            <div className="file-action-row">
+              {isIOS ? (
+                versionAction("share", Share2, t("files.share_or_save"))
+              ) : (
+                <>
+                  {versionAction("save", Download, t("files.save_to_phone"))}
+                  {versionAction("share", Share2, t("files.share"))}
+                  {versionAction("open", SquareArrowOutUpRight, t("files.open_with"))}
+                </>
+              )}
+            </div>
+            {confirmRestore ? (
+              <>
+                <p className="hint">{t("files.version_restore_message", { date: formatDate(version.at) })}</p>
+                <button className="btn" disabled={versionBusy} onClick={() => void restoreVersion()}>
+                  <RotateCcw size={18} />
+                  {t("files.version_restore")}
+                </button>
+              </>
+            ) : (
+              <button className="btn secondary" disabled={versionBusy} onClick={() => setConfirmRestore(true)}>
+                <RotateCcw size={18} />
+                {t("files.version_restore_title")}
+              </button>
+            )}
+          </>
+        )}
+      </Sheet>
 
       <Sheet open={renaming} onClose={() => setRenaming(false)} title={t("files.rename")}>
         <div className="input">

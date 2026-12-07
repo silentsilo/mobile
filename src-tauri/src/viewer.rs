@@ -251,6 +251,48 @@ pub async fn file_open_with(
     .await
 }
 
+/// Hands an earlier version of a file to another app, or saves it to the
+/// phone, as the file itself would be. `name` is what the other app shows,
+/// chosen by the page (the file's name with the version's date).
+#[tauri::command]
+pub async fn file_version_open_with(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    file_id: String,
+    blob_id: String,
+    name: String,
+    how: Option<String>,
+) -> Result<bool, String> {
+    let file_id = Uuid::parse_str(&file_id).map_err(|e| e.to_string())?;
+    let blob_id = Uuid::parse_str(&blob_id).map_err(|e| e.to_string())?;
+    let silo = active_silo(&state)?;
+    let mime = state
+        .with_vfs(|_session, vfs| vfs.get_file(file_id))?
+        .mime_type
+        .unwrap_or_default();
+    let dir = opened_dir(&app)?.join(Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let name: String = name
+        .chars()
+        .map(|c| {
+            if c == '/' || c == '\\' || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let dest = dir.join(if name.trim().is_empty() {
+        "file".into()
+    } else {
+        name
+    });
+    crate::audit::file_opened(&app, file_id, "another app").await?;
+    silentsilo_app::versions::save_version_to(&state, &host(&app), &silo, file_id, blob_id, &dest)
+        .await?;
+    hand_over(&app, dest, mime, how.as_deref()).await
+}
+
 /// Opens a password entry's attached file in another app, as a file of the
 /// silo opens: fetched from backup storage when this phone does not hold
 /// it, decrypted with its own key, then handed over. The key and the entry
