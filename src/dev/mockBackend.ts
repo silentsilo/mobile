@@ -105,6 +105,7 @@ let unlocked = scenario === "unlocked";
 let audit = { enabled: false, kept: false, organisation: false, retention_days: null, waiting: 0 };
 // The age limit for earlier versions, as the storage page last set it.
 let versionsAge: number | null = null;
+let versionsKept = 10;
 
 const settings: Record<string, { lockAfter: number; screenOff: boolean }> = {
   "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0": { lockAfter: 30, screenOff: true },
@@ -589,9 +590,12 @@ const handlers: Record<string, Handler> = {
     return true;
   },
   file_version_restore: () => undefined,
-  versions_settings: () => ({ max_age_days: versionsAge, kept: 10, bytes_per_copy: [["Home NAS", 18_400_000]] }),
+  versions_settings: () => ({ max_age_days: versionsAge, kept: versionsKept, bytes_per_copy: [["Home NAS", 18_400_000]] }),
   versions_set_max_age: (args) => {
     versionsAge = (args.maxAgeDays as number | null) ?? null;
+  },
+  versions_set_kept: (args) => {
+    versionsKept = args.kept as number;
   },
   silo_switch: (args) => {
     silo = silos.find((s) => s.id === args.siloId) ?? silo;

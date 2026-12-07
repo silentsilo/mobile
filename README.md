@@ -30,9 +30,11 @@ from a picture; the frames are read on the phone and not kept. The
 generator makes random characters or random words, and random usernames. A deleted
 entry waits 30 days in Recently deleted, at the end of the list.
 
-A file's earlier versions, which the silo's backup storage keeps when its
-content is replaced, are listed on its page with the date and the device;
-each is saved, shared or put back, as on the desktop.
+A file's earlier versions, which the silo keeps when its content is
+replaced (in backup storage, or on the phone when it has none), are listed
+on its page with the date and the device; each is saved, shared or put
+back, as on the desktop. How many are kept and an optional age limit are
+chosen under Silo, Backup storage.
 
 A silo's activity log records on the phone too: unlocking, secrets shown
 or copied, files opened, and changes to entries, files, keys and the

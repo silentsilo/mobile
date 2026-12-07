@@ -432,6 +432,7 @@ export const api = {
   restoreVersion: (fileId: string, blobId: string) => invoke<void>("file_version_restore", { fileId, blobId }),
   versionsSettings: () => invoke<VersionsSettings>("versions_settings"),
   setVersionsMaxAge: (maxAgeDays: number | null) => invoke<void>("versions_set_max_age", { maxAgeDays }),
+  setVersionsKept: (kept: number) => invoke<void>("versions_set_kept", { kept }),
   /** A password entry's attached file, the same ways. */
   openAttachment: (entry: PasswordEntry, attachment: PasswordAttachment, how: HandOverHow = "open") =>
     invoke<boolean>("password_open_attachment", {

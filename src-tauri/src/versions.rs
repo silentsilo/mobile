@@ -73,7 +73,8 @@ pub async fn file_version_restore(
     Ok(())
 }
 
-/// The silo's age limit for earlier versions and what they take per copy.
+/// The silo's count and age limit for earlier versions, and what they take
+/// per copy.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct VersionsSettings {
     pub max_age_days: Option<u32>,
@@ -86,6 +87,7 @@ pub struct VersionsSettings {
 pub fn versions_settings(state: State<'_, AppState>) -> Result<VersionsSettings, String> {
     let silo = active_silo(&state)?;
     let max_age_days = silentsilo_app::versions::policy_max_age_days(&state, &silo)?;
+    let kept = silentsilo_app::versions::policy_keep(&state, &silo)?;
     let held = silentsilo_app::versions::bytes_held(&state, &silo)?;
     let targets = silentsilo_vault::load_targets(silo.id);
     let bytes_per_copy = held
@@ -99,7 +101,7 @@ pub fn versions_settings(state: State<'_, AppState>) -> Result<VersionsSettings,
         .collect();
     Ok(VersionsSettings {
         max_age_days,
-        kept: silentsilo_vfs::versions::VERSIONS_KEPT,
+        kept,
         bytes_per_copy,
     })
 }
@@ -111,4 +113,10 @@ pub fn versions_set_max_age(
 ) -> Result<(), String> {
     let silo = active_silo(&state)?;
     silentsilo_app::versions::set_policy_max_age_days(&state, &silo, max_age_days)
+}
+
+#[tauri::command(async)]
+pub fn versions_set_kept(state: State<'_, AppState>, kept: usize) -> Result<(), String> {
+    let silo = active_silo(&state)?;
+    silentsilo_app::versions::set_policy_keep(&state, &silo, kept)
 }

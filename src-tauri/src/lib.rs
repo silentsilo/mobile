@@ -200,6 +200,7 @@ pub fn run() {
             versions::file_version_restore,
             versions::versions_settings,
             versions::versions_set_max_age,
+            versions::versions_set_kept,
             viewer::file_on_phone,
             viewer::password_open_attachment,
             manage::vault_rename_file,

@@ -252,7 +252,7 @@ export function Storage({ onBack }: { onBack: () => void }) {
           </div>
         )}
 
-        {main && !editing && <EarlierVersions />}
+        {copies && !editing && <EarlierVersions />}
 
         {adding && (
           <>
@@ -297,6 +297,9 @@ const AGE_CHOICES: { days: number | null; label: () => string }[] = [
   { days: 365, label: () => t("silo.versions_age_365") },
 ];
 
+/** How many earlier versions of each file are kept; the core accepts these. */
+const KEPT_CHOICES = [3, 5, 10, 20, 50];
+
 /** Earlier versions of files: how many are kept, the silo's optional age
  * limit (the same on every device), and what they take on each copy. */
 function EarlierVersions() {
@@ -311,10 +314,10 @@ function EarlierVersions() {
 
   if (!settings) return null;
 
-  const change = async (value: string) => {
+  const change = async (save: () => Promise<void>) => {
     setSaving(true);
     try {
-      await api.setVersionsMaxAge(value === "never" ? null : Number.parseInt(value, 10));
+      await save();
       load();
     } catch (e) {
       toast(formatAppError(e));
@@ -331,6 +334,27 @@ function EarlierVersions() {
       <p className="hint small" style={{ padding: "0 4px" }}>
         {t("silo.versions_intro", { count: settings.kept })}
       </p>
+      <label className="label" htmlFor="versions-kept" style={{ padding: "0 4px" }}>
+        {t("silo.versions_kept")}
+      </label>
+      <div className="input">
+        <select
+          id="versions-kept"
+          value={String(settings.kept)}
+          disabled={saving}
+          onChange={(e) => {
+            const kept = Number.parseInt(e.target.value, 10);
+            void change(() => api.setVersionsKept(kept));
+          }}
+          style={{ flex: 1, minWidth: 0, border: "none", background: "transparent", font: "inherit", color: "inherit" }}
+        >
+          {KEPT_CHOICES.map((n) => (
+            <option key={n} value={String(n)}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </div>
       <label className="label" htmlFor="versions-age" style={{ padding: "0 4px" }}>
         {t("silo.versions_age")}
       </label>
@@ -339,7 +363,10 @@ function EarlierVersions() {
           id="versions-age"
           value={settings.max_age_days === null ? "never" : String(settings.max_age_days)}
           disabled={saving}
-          onChange={(e) => void change(e.target.value)}
+          onChange={(e) => {
+            const value = e.target.value;
+            void change(() => api.setVersionsMaxAge(value === "never" ? null : Number.parseInt(value, 10)));
+          }}
           style={{ flex: 1, minWidth: 0, border: "none", background: "transparent", font: "inherit", color: "inherit" }}
         >
           {AGE_CHOICES.map((c) => (
