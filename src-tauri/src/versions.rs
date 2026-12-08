@@ -58,7 +58,8 @@ pub async fn file_versions(
     Ok(out)
 }
 
-/// Makes an earlier version the file's content again.
+/// Makes an earlier version the file's content again. Logged first, like
+/// every change inside the silo.
 #[tauri::command]
 pub async fn file_version_restore(
     app: AppHandle,
@@ -68,6 +69,16 @@ pub async fn file_version_restore(
 ) -> Result<(), String> {
     let (file_id, blob_id) = (parse(&file_id)?, parse(&blob_id)?);
     let silo = active_silo(&state)?;
+    let name = state
+        .with_vfs(|_session, vfs| vfs.get_file(file_id))
+        .map(|f| f.name)
+        .unwrap_or_default();
+    crate::audit::record_off_thread(
+        &app,
+        crate::audit::event(crate::audit::codes::FILE_VERSION_RESTORED)
+            .on(file_id.to_string(), name),
+    )
+    .await?;
     silentsilo_app::versions::restore_version(&state, &host(&app), &silo, file_id, blob_id).await?;
     let _ = app.emit("vault-changed", ());
     Ok(())
@@ -106,17 +117,42 @@ pub fn versions_settings(state: State<'_, AppState>) -> Result<VersionsSettings,
     })
 }
 
-#[tauri::command(async)]
-pub fn versions_set_max_age(
+#[tauri::command]
+pub async fn versions_set_max_age(
+    app: AppHandle,
     state: State<'_, AppState>,
     max_age_days: Option<u32>,
 ) -> Result<(), String> {
     let silo = active_silo(&state)?;
+    if max_age_days == Some(0) {
+        return Err("an age limit is at least one day".into());
+    }
+    crate::audit::record_off_thread(
+        &app,
+        crate::audit::event(crate::audit::codes::VERSIONS_POLICY_CHANGED)
+            .with("days", max_age_days.unwrap_or(0)),
+    )
+    .await?;
     silentsilo_app::versions::set_policy_max_age_days(&state, &silo, max_age_days)
 }
 
-#[tauri::command(async)]
-pub fn versions_set_kept(state: State<'_, AppState>, kept: usize) -> Result<(), String> {
+#[tauri::command]
+pub async fn versions_set_kept(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    kept: usize,
+) -> Result<(), String> {
     let silo = active_silo(&state)?;
+    if !silentsilo_vfs::versions::VERSIONS_KEPT_CHOICES.contains(&kept) {
+        return Err(format!(
+            "keep one of {:?} versions",
+            silentsilo_vfs::versions::VERSIONS_KEPT_CHOICES
+        ));
+    }
+    crate::audit::record_off_thread(
+        &app,
+        crate::audit::event(crate::audit::codes::VERSIONS_POLICY_CHANGED).with("kept", kept),
+    )
+    .await?;
     silentsilo_app::versions::set_policy_keep(&state, &silo, kept)
 }

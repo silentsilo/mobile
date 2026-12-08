@@ -95,7 +95,7 @@ fn action_name(action: Action) -> &'static str {
 
 /// The wait the wrong tries impose, as a refusal, if one is on.
 fn tries_wait(silo: Uuid) -> Result<(), String> {
-    let left = load_tries(silo).left(now());
+    let left = load_tries(silo).left(Clock::now());
     if left > 0 {
         return Err(format!(
             "Too many wrong passwords. Wait {left} s, then try again.\u{1f}err.password_wait\u{1f}{{\"seconds\":\"{left}\"}}"
@@ -106,7 +106,7 @@ fn tries_wait(silo: Uuid) -> Result<(), String> {
 
 /// One more wrong password for `silo`, typed to unlock or to confirm.
 fn note_wrong(silo: Uuid) {
-    save_tries(silo, &load_tries(silo).after_wrong(now()));
+    save_tries(silo, &load_tries(silo).after_wrong(Clock::now()));
 }
 
 /// Asks the app for the unlock password and checks it against the open
@@ -337,23 +337,57 @@ const WAITS: [i64; 3] = [30, 60, 300];
 struct Tries {
     wrong: u32,
     until: i64,
+    /// The same end on the clock since boot, which Settings cannot move.
+    #[serde(default)]
+    boot_until: u64,
+}
+
+/// Both clocks at one moment: the wall clock survives a restart, the one
+/// since boot survives the date being moved.
+#[derive(Clone, Copy)]
+struct Clock {
+    wall: i64,
+    boot: u64,
+}
+
+impl Clock {
+    fn now() -> Self {
+        Self {
+            wall: now(),
+            boot: crate::background::since_boot().as_secs(),
+        }
+    }
 }
 
 impl Tries {
     /// The record after one more wrong password at `now`.
-    fn after_wrong(&self, now: i64) -> Tries {
+    fn after_wrong(&self, now: Clock) -> Tries {
         let wrong = self.wrong + 1;
+        let wait = wait_after(wrong);
         Tries {
             wrong,
-            until: now + wait_after(wrong),
+            until: now.wall + wait,
+            // None for a free try: a deadline there would outlive a restart.
+            boot_until: if wait > 0 { now.boot + wait as u64 } else { 0 },
         }
     }
 
-    /// Seconds still to wait at `now`, never more than the longest wait: a
-    /// clock moved back after a wrong try must not lock the password out
-    /// for days.
-    fn left(&self, now: i64) -> i64 {
-        (self.until - now).clamp(0, WAITS[WAITS.len() - 1])
+    /// Seconds still to wait at `now`, the longer of the two clocks' answers,
+    /// never more than the longest wait: a clock moved back after a wrong try
+    /// must not lock the password out for days, and one moved forward must
+    /// not end the wait. The clock since boot starts over at a restart, so
+    /// its answer counts only while it is no longer than the wait the record
+    /// set; past that the phone restarted, and the wall clock alone decides.
+    fn left(&self, now: Clock) -> i64 {
+        let longest = WAITS[WAITS.len() - 1];
+        let wall = (self.until - now.wall).clamp(0, longest);
+        let boot = self.boot_until.saturating_sub(now.boot) as i64;
+        let boot = if boot <= wait_after(self.wrong) {
+            boot
+        } else {
+            0
+        };
+        wall.max(boot.clamp(0, longest))
     }
 }
 
@@ -544,17 +578,21 @@ mod tests {
         assert_eq!(wait_after(9), 300);
     }
 
+    fn at(wall: i64, boot: u64) -> Clock {
+        Clock { wall, boot }
+    }
+
     #[test]
     fn wrong_confirmations_run_into_the_same_wait_as_unlocking() {
         let mut tries = Tries::default();
         for _ in 0..4 {
-            tries = tries.after_wrong(1_000);
-            assert!(tries.left(1_000) <= 0);
+            tries = tries.after_wrong(at(1_000, 50));
+            assert!(tries.left(at(1_000, 50)) <= 0);
         }
-        tries = tries.after_wrong(1_000);
-        assert_eq!(tries.left(1_000), 30);
-        assert!(tries.left(1_030) <= 0);
-        assert_eq!(tries.after_wrong(1_030).left(1_030), 60);
+        tries = tries.after_wrong(at(1_000, 50));
+        assert_eq!(tries.left(at(1_000, 50)), 30);
+        assert!(tries.left(at(1_030, 80)) <= 0);
+        assert_eq!(tries.after_wrong(at(1_030, 80)).left(at(1_030, 80)), 60);
     }
 
     #[test]
@@ -562,8 +600,40 @@ mod tests {
         let tries = Tries {
             wrong: 9,
             until: 1_000 + 86_400,
+            boot_until: 50 + 86_400,
         };
-        assert_eq!(tries.left(1_000), 300);
-        assert_eq!(Tries::default().left(1_000), 0);
+        assert_eq!(tries.left(at(1_000, 50)), 300);
+        assert_eq!(Tries::default().left(at(1_000, 50)), 0);
+    }
+
+    #[test]
+    fn a_date_moved_forward_does_not_end_the_wait() {
+        let mut tries = Tries::default();
+        for _ in 0..5 {
+            tries = tries.after_wrong(at(1_000, 50));
+        }
+        // Settings a day ahead, ten seconds later.
+        assert_eq!(tries.left(at(1_000 + 86_400, 60)), 20);
+        assert!(tries.left(at(1_000 + 86_400, 80)) <= 0);
+    }
+
+    #[test]
+    fn a_restart_never_locks_the_password_out() {
+        // One free mistake ten days after boot, then a restart.
+        let tries = Tries::default().after_wrong(at(1_000, 864_000));
+        assert_eq!(tries.left(at(1_010, 60)), 0);
+        // A real wait, then a restart: the wall clock counts on.
+        let mut tries = Tries::default();
+        for _ in 0..5 {
+            tries = tries.after_wrong(at(1_000, 864_000));
+        }
+        assert_eq!(tries.left(at(1_005, 60)), 25);
+        assert!(tries.left(at(1_030, 90)) <= 0);
+    }
+
+    #[test]
+    fn a_record_from_before_this_release_still_reads() {
+        let tries: Tries = serde_json::from_str(r#"{"wrong":6,"until":1060}"#).unwrap();
+        assert_eq!(tries.left(at(1_000, 50)), 60);
     }
 }

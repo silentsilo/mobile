@@ -266,27 +266,21 @@ pub async fn file_version_open_with(
     let file_id = Uuid::parse_str(&file_id).map_err(|e| e.to_string())?;
     let blob_id = Uuid::parse_str(&blob_id).map_err(|e| e.to_string())?;
     let silo = active_silo(&state)?;
-    let mime = state
-        .with_vfs(|_session, vfs| vfs.get_file(file_id))?
-        .mime_type
-        .unwrap_or_default();
+    // The version's own type: an edit may have changed it.
+    let version_mime = silentsilo_app::versions::list_versions(&state, &silo, file_id)?
+        .into_iter()
+        .find(|v| v.blob_id == blob_id)
+        .and_then(|v| v.mime_type);
+    let mime = match version_mime {
+        Some(mime) => mime,
+        None => state
+            .with_vfs(|_session, vfs| vfs.get_file(file_id))?
+            .mime_type
+            .unwrap_or_default(),
+    };
     let dir = opened_dir(&app)?.join(Uuid::new_v4().to_string());
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let name: String = name
-        .chars()
-        .map(|c| {
-            if c == '/' || c == '\\' || c.is_control() {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
-    let dest = dir.join(if name.trim().is_empty() {
-        "file".into()
-    } else {
-        name
-    });
+    let dest = dir.join(safe_name(&name));
     crate::audit::file_opened(&app, file_id, "another app").await?;
     silentsilo_app::versions::save_version_to(&state, &host(&app), &silo, file_id, blob_id, &dest)
         .await?;
@@ -452,9 +446,11 @@ fn attachment_owner(state: &AppState, blob_id: Uuid) -> Result<Option<Owner>, St
     Ok(None)
 }
 
-/// The name another app shows, made safe as a file name.
+/// A name for the copy another app sees: no separators, no control
+/// characters, and no direction overrides, which would make the chooser show
+/// `invoice<U+202E>fdp.exe` as `invoiceexe.pdf`.
 fn safe_name(name: &str) -> String {
-    let name: String = name
+    let name: String = silentsilo_vfs::without_reordering(name)
         .chars()
         .map(|c| {
             if c == '/' || c == '\\' || c.is_control() {

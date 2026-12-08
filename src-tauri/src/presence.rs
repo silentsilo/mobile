@@ -433,6 +433,7 @@ mod tests {
             platform,
             revoked: false,
             unconfirmed,
+            followed: false,
         }
     }
 

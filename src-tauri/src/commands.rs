@@ -1569,6 +1569,7 @@ mod key_tests {
             platform: true,
             revoked: false,
             unconfirmed: false,
+            followed: false,
         }
     }
 

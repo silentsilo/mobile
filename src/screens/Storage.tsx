@@ -314,6 +314,17 @@ function EarlierVersions() {
 
   if (!settings) return null;
 
+  // Another device, or a later release, may have chosen a value this list
+  // lacks: shown as it is, never as the first choice.
+  const kept = KEPT_CHOICES.includes(settings.kept)
+    ? KEPT_CHOICES
+    : [...KEPT_CHOICES, settings.kept].sort((a, b) => a - b);
+  const ages = AGE_CHOICES.map((c) => ({ days: c.days, text: c.label() }));
+  const days = settings.max_age_days;
+  if (days !== null && !ages.some((c) => c.days === days)) {
+    ages.push({ days, text: t("dlg.activity_n_days", { count: days }) });
+  }
+
   const change = async (save: () => Promise<void>) => {
     setSaving(true);
     try {
@@ -348,7 +359,7 @@ function EarlierVersions() {
           }}
           style={{ flex: 1, minWidth: 0, border: "none", background: "transparent", font: "inherit", color: "inherit" }}
         >
-          {KEPT_CHOICES.map((n) => (
+          {kept.map((n) => (
             <option key={n} value={String(n)}>
               {n}
             </option>
@@ -369,9 +380,9 @@ function EarlierVersions() {
           }}
           style={{ flex: 1, minWidth: 0, border: "none", background: "transparent", font: "inherit", color: "inherit" }}
         >
-          {AGE_CHOICES.map((c) => (
+          {ages.map((c) => (
             <option key={String(c.days)} value={c.days === null ? "never" : String(c.days)}>
-              {c.label()}
+              {c.text}
             </option>
           ))}
         </select>
