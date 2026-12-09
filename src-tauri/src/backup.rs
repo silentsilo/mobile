@@ -88,13 +88,21 @@ fn read_sender(data_dir: &Path) -> Option<SenderFile> {
 /// recorded, the first ordinary one: a never-delete one never sees a
 /// delete, so imported items would stay there for good.
 fn send_target(data_dir: &Path, vault_id: Uuid) -> Option<BackupTarget> {
+    send_target_among(data_dir, vault_id, silentsilo_vault::load_targets(vault_id))
+}
+
+/// [`send_target`] over a list already read: the rule itself, which the
+/// tests reach without a keyring.
+fn send_target_among(
+    data_dir: &Path,
+    vault_id: Uuid,
+    targets: Vec<BackupTarget>,
+) -> Option<BackupTarget> {
     let sender = read_sender(data_dir).filter(|s| s.vault_id == vault_id);
     match sender.as_ref().and_then(|s| s.target) {
-        Some(id) => silentsilo_vault::load_targets(vault_id)
-            .into_iter()
-            .find(|t| t.config.target_id() == id),
+        Some(id) => targets.into_iter().find(|t| t.config.target_id() == id),
         None => {
-            let target = first_ordinary(vault_id, None)?;
+            let target = pick_ordinary(targets)?;
             // Set up before 1.7: pinned now, while the rule still names the
             // destination it was registered on, so removing that one later
             // stops phone backup instead of moving it.
@@ -1153,16 +1161,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let vault_id = Uuid::new_v4();
         let (a, b) = (folder("/sends/a"), folder("/sends/b"));
-        silentsilo_vault::save_targets(vault_id, &[a.clone(), b.clone()]).unwrap();
         let file = serde_json::json!({
             "vault_id": vault_id, "sender_id": Uuid::new_v4(), "key_id": Uuid::new_v4(),
             "inbox_public": "04", "label": "Phone", "target": b.config.target_id()
         });
         std::fs::write(sender_path(dir.path()), file.to_string()).unwrap();
-        assert!(sends_to(dir.path(), vault_id, b.config.target_id()));
-        assert!(!sends_to(dir.path(), vault_id, a.config.target_id()));
-        assert!(!sends_to(dir.path(), Uuid::new_v4(), b.config.target_id()));
-        silentsilo_vault::save_targets(vault_id, &[]).unwrap();
+        let both = || vec![a.clone(), b.clone()];
+        let sends = |id: Uuid, targets| {
+            send_target_among(dir.path(), id, targets).map(|t: BackupTarget| t.config.target_id())
+        };
+        assert_eq!(sends(vault_id, both()), Some(b.config.target_id()));
+        assert_ne!(sends(vault_id, both()), Some(a.config.target_id()));
+        assert_eq!(sends(Uuid::new_v4(), both()), Some(a.config.target_id()));
     }
 
     #[test]
@@ -1184,7 +1194,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let vault_id = Uuid::new_v4();
         let (a, b) = (folder("/sender-test/a"), folder("/sender-test/b"));
-        silentsilo_vault::save_targets(vault_id, &[a.clone(), b.clone()]).unwrap();
         // As written before 1.7: no destination recorded.
         let old = serde_json::json!({
             "vault_id": vault_id, "sender_id": Uuid::new_v4(), "key_id": Uuid::new_v4(),
@@ -1192,7 +1201,7 @@ mod tests {
         });
         std::fs::write(sender_path(dir.path()), old.to_string()).unwrap();
 
-        let chosen = send_target(dir.path(), vault_id).unwrap();
+        let chosen = send_target_among(dir.path(), vault_id, vec![a.clone(), b.clone()]).unwrap();
         assert_eq!(chosen.config.target_id(), a.config.target_id());
         assert_eq!(
             read_sender(dir.path()).unwrap().target,
@@ -1200,9 +1209,7 @@ mod tests {
             "not pinned"
         );
         // The destination it was registered on goes: nothing, not B.
-        silentsilo_vault::save_targets(vault_id, std::slice::from_ref(&b)).unwrap();
-        assert!(send_target(dir.path(), vault_id).is_none());
-        silentsilo_vault::save_targets(vault_id, &[]).unwrap();
+        assert!(send_target_among(dir.path(), vault_id, vec![b]).is_none());
     }
 
     #[test]
