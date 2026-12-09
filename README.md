@@ -34,7 +34,13 @@ A file's earlier versions, which the silo keeps when its content is
 replaced (in backup storage, or on the phone when it has none), are listed
 on its page with the date and the device; each is saved, shared or put
 back, as on the desktop. How many are kept and an optional age limit are
-chosen under Silo, Backup storage.
+chosen under Silo, Backup destinations.
+
+A silo can back up to several destinations, all equal: each is added,
+changed and removed on its own under Silo, Backup destinations, and each can
+be never-delete, a setting every device follows. A phone sends every file to
+each destination it has, so one destination the other devices also use is
+usually enough; the screen says when devices share none.
 
 A silo's activity log records on the phone too: unlocking, secrets shown
 or copied, files opened, and changes to entries, files, keys and the

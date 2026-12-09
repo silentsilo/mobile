@@ -39,6 +39,9 @@ enum BackupPrefs {
   static var sent: Int { get { int("sent") } set { set("sent", newValue) } }
   static var lastRun: Int { get { int("lastRun") } set { set("lastRun", newValue) } }
   static var lastError: String { get { string("lastError") } set { set("lastError", newValue) } }
+  /// The item the last runs stopped on, and how many runs in a row.
+  static var stuckItem: String { get { string("stuckItem") } set { set("stuckItem", newValue) } }
+  static var stuckRuns: Int { get { int("stuckRuns") } set { set("stuckRuns", newValue) } }
   static var contactsHash: String { get { string("contactsHash") } set { set("contactsHash", newValue) } }
   static var contactsSentAt: Int { get { int("contactsSentAt") } set { set("contactsSentAt", newValue) } }
   static var waiting: Int { get { int("waiting") } set { set("waiting", newValue) } }
@@ -61,6 +64,7 @@ enum BackupPrefs {
       store.removeObject(forKey: name)
     }
     BackupQueue.clear()
+    BackupQueue.clearOutside()
   }
 
   private static func string(_ name: String) -> String { store.string(forKey: key(name)) ?? "" }
@@ -91,6 +95,52 @@ enum BackupQueue {
   }
 
   static func clear() { try? FileManager.default.removeItem(at: file) }
+
+  /// Queued while outside the chosen albums: looked at again each run, so
+  /// one filed into a chosen album later is sent then.
+  private static var outsideFile: URL {
+    file.deletingLastPathComponent().appendingPathComponent("backup-outside.json")
+  }
+
+  static func loadOutside() -> [String] {
+    (try? JSONDecoder().decode([String].self, from: Data(contentsOf: outsideFile))) ?? []
+  }
+
+  static func saveOutside(_ items: [String]) {
+    try? FileManager.default.createDirectory(
+      at: outsideFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? JSONEncoder().encode(items).write(
+      to: outsideFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+  }
+
+  static func clearOutside() { try? FileManager.default.removeItem(at: outsideFile) }
+}
+
+/// The queue with the items now in `scope` (nil: every album) brought back
+/// from `outside` to its end, and what stays outside.
+func rejoinChosen(queue: [String], outside: [String], scope: Set<String>?) -> ([String], [String]) {
+  guard let scope else { return (queue + outside, []) }
+  let back = outside.filter { scope.contains(String($0.dropFirst(2))) }
+  let left = outside.filter { !scope.contains(String($0.dropFirst(2))) }
+  return (queue + back, left)
+}
+
+/// After an item asked to be tried again: whether it has now stopped this
+/// many runs in a row that it goes to the back of the queue, so the photos
+/// after it are not held up for good. Updates the count.
+func movesBack(_ entry: String, stuckItem: inout String, stuckRuns: inout Int) -> Bool {
+  if stuckItem == entry {
+    stuckRuns += 1
+  } else {
+    stuckItem = entry
+    stuckRuns = 1
+  }
+  if stuckRuns >= 3 {
+    stuckItem = ""
+    stuckRuns = 0
+    return true
+  }
+  return false
 }
 
 // MARK: - The signing key
@@ -442,29 +492,50 @@ final class BackupRunner {
   }
 
   private func sendQueue(_ stopped: () -> Bool) -> Bool {
-    let queue = BackupQueue.load()
     let scope = inChosenAlbums()
+    var (queue, outside) = rejoinChosen(
+      queue: BackupQueue.load(), outside: BackupQueue.loadOutside(), scope: scope)
     var done = 0
     // Saved every 25 items and on the way out: "send everything" can queue
     // tens of thousands, and rewriting all of it per item wears the disk.
-    defer { BackupQueue.save(Array(queue.dropFirst(done))) }
+    defer {
+      BackupQueue.save(Array(queue.dropFirst(done)))
+      BackupQueue.saveOutside(outside)
+    }
     while done < queue.count {
       let entry = queue[done]
       if stopped() { return true }
       let video = entry.hasPrefix("v:")
       let id = String(entry.dropFirst(2))
       let wanted = video ? BackupPrefs.videos : BackupPrefs.photos
+      // Outside the chosen albums now: kept aside, not dropped.
+      if wanted, let scope, !scope.contains(id) {
+        outside.append(entry)
+        done += 1
+        continue
+      }
       let outcome: String? = autoreleasepool {
-        guard wanted, scope?.contains(id) ?? true,
+        guard wanted,
           let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
         else { return nil }
         return send(asset, video: video)
       }
       if let outcome {
         if outcome.hasPrefix("retry") {
+          var stuck = BackupPrefs.stuckItem
+          var runs = BackupPrefs.stuckRuns
+          let back = movesBack(entry, stuckItem: &stuck, stuckRuns: &runs)
+          BackupPrefs.stuckItem = stuck
+          BackupPrefs.stuckRuns = runs
+          if back {
+            queue.append(entry)
+            done += 1
+            continue
+          }
           BackupPrefs.lastError = String(outcome.dropFirst("retry: ".count))
           return true
         }
+        if BackupPrefs.stuckItem == entry { BackupPrefs.stuckItem = "" }
         if outcome == "ok" {
           BackupPrefs.sent += 1
           BackupPrefs.lastError = ""

@@ -31,6 +31,10 @@ struct SenderFile {
     /// This phone's name in the silo, for the folders items go to.
     #[serde(default = "this_phone")]
     label: String,
+    /// The destination the phone sends to, where its sender was registered.
+    /// Absent on a phone set up before 1.7, which keeps the rule it had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target: Option<Uuid>,
 }
 
 fn this_phone() -> String {
@@ -64,19 +68,90 @@ pub fn sender_vault(data_dir: &Path) -> Option<Uuid> {
     read_sender(data_dir).map(|s| s.vault_id)
 }
 
+/// Written whole or not at all: a file cut short by the app being killed
+/// read as no sender, which stopped phone backup and sharing for good.
+fn write_sender(data_dir: &Path, file: &SenderFile) -> Result<(), String> {
+    let path = sender_path(data_dir);
+    let temp = path.with_extension("json.part");
+    std::fs::write(&temp, serde_json::to_vec(file).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    std::fs::rename(&temp, &path).map_err(|e| e.to_string())
+}
+
 fn read_sender(data_dir: &Path) -> Option<SenderFile> {
     serde_json::from_slice(&std::fs::read(sender_path(data_dir)).ok()?).ok()
 }
 
-/// Where the phone sends: the first working copy. An archive copy never
-/// sees a delete, so imported items would stay there for good.
-fn send_target(vault_id: Uuid) -> Option<BackupTarget> {
+/// Where the phone sends: the destination its sender was registered on.
+/// Gone from the list, nothing: phone backup stops and asks again, rather
+/// than sending somewhere the sender is unknown. Before a destination was
+/// recorded, the first ordinary one: a never-delete one never sees a
+/// delete, so imported items would stay there for good.
+fn send_target(data_dir: &Path, vault_id: Uuid) -> Option<BackupTarget> {
+    let sender = read_sender(data_dir).filter(|s| s.vault_id == vault_id);
+    match sender.as_ref().and_then(|s| s.target) {
+        Some(id) => silentsilo_vault::load_targets(vault_id)
+            .into_iter()
+            .find(|t| t.config.target_id() == id),
+        None => {
+            let target = first_ordinary(vault_id, None)?;
+            // Set up before 1.7: pinned now, while the rule still names the
+            // destination it was registered on, so removing that one later
+            // stops phone backup instead of moving it.
+            if let Some(mut sender) = sender {
+                sender.target = Some(target.config.target_id());
+                let _ = write_sender(data_dir, &sender);
+            }
+            Some(target)
+        }
+    }
+}
+
+/// Whether phone backup for `vault_id` sends to the destination `target`.
+pub fn sends_to(data_dir: &Path, vault_id: Uuid, target: Uuid) -> bool {
+    send_target(data_dir, vault_id).is_some_and(|t| t.config.target_id() == target)
+}
+
+/// Phone backup set up again with what it does now, after the destination
+/// it sent to was removed: registered on another one, so it goes on.
+pub async fn move_after_removal(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let now = backup_status(app.clone()).await?;
+    let settings = BackupSettings {
+        photos: now.photos,
+        contacts: now.contacts,
+        wifi_only: now.wifi_only,
+        charging_only: now.charging_only,
+        include_existing: false,
+        videos: now.videos,
+        folders: now.folders,
+        remind: now.remind,
+    };
+    backup_configure(app, state, settings).await.map(|_| ())
+}
+
+/// Where a new sender is registered: the first ordinary destination, else
+/// the first. A never-delete one never sees a delete, so imported items
+/// would stay there for good. With the silo open, never-delete is also what
+/// another device set on the destination (`with_roles`): one this phone
+/// joined from is recorded here as ordinary.
+fn first_ordinary(
+    vault_id: Uuid,
+    state: Option<&silentsilo_app::AppState>,
+) -> Option<BackupTarget> {
     let targets = silentsilo_vault::load_targets(vault_id);
-    targets
+    let targets = match state {
+        Some(state) => silentsilo_app::destination::with_roles(state, vault_id, targets),
+        None => targets,
+    };
+    pick_ordinary(targets)
+}
+
+fn pick_ordinary(targets: Vec<BackupTarget>) -> Option<BackupTarget> {
+    let at = targets
         .iter()
-        .find(|t| t.role == TargetRole::Working)
-        .or(targets.first())
-        .cloned()
+        .position(|t| t.role == TargetRole::Working)
+        .unwrap_or(0);
+    targets.into_iter().nth(at)
 }
 
 fn now() -> i64 {
@@ -284,7 +359,11 @@ pub async fn backup_configure(
     let data_dir = crate::paths::data_dir(&app)?;
     let label = phone_label(&app, &silo);
 
-    if read_sender(&data_dir).is_none_or(|s| s.vault_id != silo.id) {
+    // Registered again when the destination it was registered on is gone:
+    // a sender is known only where it was registered.
+    if read_sender(&data_dir).is_none_or(|s| s.vault_id != silo.id)
+        || send_target(&data_dir, silo.id).is_none()
+    {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Key {
@@ -296,7 +375,7 @@ pub async fn backup_configure(
                 serde_json::json!({ "vaultId": silo.id.to_string() }),
             )
             .await?;
-        let target = send_target(silo.id)
+        let target = first_ordinary(silo.id, Some(&state))
             .ok_or_else(|| "This silo has no backup storage set up.".to_string())?;
         let store = target.config.open().map_err(|e| e.to_string())?;
         let (key_id, inbox_public) = inbox::ensure_inbox_key(&*store, &kek)
@@ -323,22 +402,16 @@ pub async fn backup_configure(
             key_id,
             inbox_public: hex::encode(inbox_public),
             label: label.clone(),
+            target: Some(target.config.target_id()),
         };
-        std::fs::write(
-            sender_path(&data_dir),
-            serde_json::to_vec(&file).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
+        write_sender(&data_dir, &file)?;
     } else if let Some(mut file) = read_sender(&data_dir)
         && file.label != label
     {
         // One name for every folder this phone sends to: photos and
         // contacts take it from the job's settings, shared files from here.
         file.label = label.clone();
-        let _ = std::fs::write(
-            sender_path(&data_dir),
-            serde_json::to_vec(&file).map_err(|e| e.to_string())?,
-        );
+        let _ = write_sender(&data_dir, &file);
     }
 
     plugin(&app)
@@ -387,8 +460,11 @@ pub async fn move_sender_to_key(
             serde_json::json!({ "vaultId": silo.id.to_string() }),
         )
         .await?;
-    let target = send_target(silo.id)
-        .ok_or_else(|| "This silo has no backup storage set up.".to_string())?;
+    // The destination it sent to is gone: nothing to move, and turning phone
+    // backup on again registers it anew. Not a reason to keep an old key.
+    let Some(target) = send_target(&data_dir, silo.id) else {
+        return Ok(());
+    };
     let store = target.config.open().map_err(|e| e.to_string())?;
     let keys = silentsilo_vault::load_fido_keys(&silo.path).map_err(|e| e.to_string())?;
     silentsilo_sync::publish_key_envelopes(&*store, &keys, false)
@@ -425,7 +501,7 @@ pub async fn backup_disable(
 pub async fn stop(app: &AppHandle) -> Result<BackupStatus, String> {
     let data_dir = crate::paths::data_dir(app)?;
     if let Some(sender) = read_sender(&data_dir) {
-        if let Some(target) = send_target(sender.vault_id)
+        if let Some(target) = send_target(&data_dir, sender.vault_id)
             && let Ok(store) = target.config.open()
         {
             let _ = inbox::remove_sender(&*store, sender.sender_id).await;
@@ -461,6 +537,11 @@ struct Sent {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Ledger {
+    /// The silo these items went to. Another one's ledger is not this
+    /// one's: checked against it, every item would read as lost and be sent
+    /// into the wrong silo.
+    #[serde(default)]
+    vault_id: Option<Uuid>,
     #[serde(default)]
     sent: Vec<Sent>,
     /// Missing items the job has not sent again yet.
@@ -486,6 +567,24 @@ fn load_ledger(data_dir: &Path) -> Ledger {
         .unwrap_or_default()
 }
 
+/// The ledger of the silo phone backup sends to now; empty when the one on
+/// disk belongs to another (written before ledgers named theirs, it is
+/// taken as this one's, which is what it was then).
+fn current_ledger(data_dir: &Path) -> Ledger {
+    let sending = sender_vault(data_dir);
+    let mut ledger = load_ledger(data_dir);
+    match ledger.vault_id {
+        Some(id) if Some(id) != sending => Ledger {
+            vault_id: sending,
+            ..Ledger::default()
+        },
+        _ => {
+            ledger.vault_id = sending;
+            ledger
+        }
+    }
+}
+
 fn save_ledger(data_dir: &Path, ledger: &Ledger) {
     let path = ledger_path(data_dir);
     let temp = path.with_extension("json.part");
@@ -499,7 +598,7 @@ fn save_ledger(data_dir: &Path, ledger: &Ledger) {
 #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
 pub fn record_sent(data_dir: &Path, item_id: Uuid, kind: &str, reference: &str) {
     let _held = LEDGER.lock();
-    let mut ledger = load_ledger(data_dir);
+    let mut ledger = current_ledger(data_dir);
     ledger.sent.retain(|s| s.item_id != item_id);
     ledger.resend.retain(|s| s.item_id != item_id);
     ledger.sent.push(Sent {
@@ -516,7 +615,7 @@ pub fn record_sent(data_dir: &Path, item_id: Uuid, kind: &str, reference: &str) 
 #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
 pub fn resends(data_dir: &Path) -> String {
     let _held = LEDGER.lock();
-    let ledger = load_ledger(data_dir);
+    let ledger = current_ledger(data_dir);
     serde_json::to_string(
         &ledger
             .resend
@@ -531,7 +630,7 @@ pub fn resends(data_dir: &Path) -> String {
 #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
 pub fn resolve_resend(data_dir: &Path, kind: &str, reference: &str) {
     let _held = LEDGER.lock();
-    let mut ledger = load_ledger(data_dir);
+    let mut ledger = current_ledger(data_dir);
     ledger
         .resend
         .retain(|s| !(s.kind == kind && s.reference == reference));
@@ -556,7 +655,10 @@ pub async fn after_pass(
     // Only on a pass that read every record it fetched, the copy this phone
     // sends to among them: an import another device recorded and this one
     // could not see or apply would look like a lost item, and be sent again.
-    let send_copy_read = send_target(silo.id).is_some_and(|target| {
+    let Some(data_dir) = crate::background::data_dir() else {
+        return;
+    };
+    let send_copy_read = send_target(data_dir, silo.id).is_some_and(|target| {
         let id = target.config.target_id().to_string();
         report
             .targets
@@ -582,7 +684,10 @@ async fn settle_waiting(app: &AppHandle, silo: &silentsilo_vault::SiloEntry) {
     if sender_vault(data_dir) != Some(silo.id) {
         return;
     }
-    let waiting = waiting_for(silo.id).await.map(|n| n as i64).unwrap_or(-1);
+    let waiting = waiting_for(data_dir, silo.id)
+        .await
+        .map(|n| n as i64)
+        .unwrap_or(-1);
     // The caller bounds it: Android runs plugin calls through the activity,
     // which the service may be syncing without.
     let _ = plugin(app)
@@ -600,7 +705,7 @@ async fn confirm_sent(app: &AppHandle, silo: &silentsilo_vault::SiloEntry) {
     }
     let pending = {
         let _held = LEDGER.lock();
-        load_ledger(data_dir).sent
+        current_ledger(data_dir).sent
     };
     if pending.is_empty() {
         return;
@@ -622,7 +727,7 @@ async fn confirm_sent(app: &AppHandle, silo: &silentsilo_vault::SiloEntry) {
         .filter(|s| !known.contains(&s.item_id) && now() - s.sent_at > LOST_AFTER)
         .collect();
     if !old.is_empty()
-        && let Some(target) = send_target(silo.id)
+        && let Some(target) = send_target(data_dir, silo.id)
         && let Ok(store) = target.config.open()
     {
         for sent in old {
@@ -634,7 +739,7 @@ async fn confirm_sent(app: &AppHandle, silo: &silentsilo_vault::SiloEntry) {
         }
     }
     let _held = LEDGER.lock();
-    let mut ledger = load_ledger(data_dir);
+    let mut ledger = current_ledger(data_dir);
     if settle_ledger(&mut ledger, &known, &absent) {
         save_ledger(data_dir, &ledger);
     }
@@ -668,8 +773,8 @@ fn settle_ledger(ledger: &mut Ledger, known: &[Uuid], absent: &[Uuid]) -> bool {
 
 /// Items sent to the silo's inbox and not imported yet. Needs no key: the
 /// envelopes are listed, not opened.
-async fn waiting_for(vault_id: Uuid) -> Result<usize, String> {
-    let target = send_target(vault_id).ok_or_else(|| "no storage".to_string())?;
+pub(crate) async fn waiting_for(data_dir: &Path, vault_id: Uuid) -> Result<usize, String> {
+    let target = send_target(data_dir, vault_id).ok_or_else(|| "no storage".to_string())?;
     let store = target.config.open().map_err(|e| e.to_string())?;
     let items = store
         .list(inbox::INBOX_ITEMS_PREFIX)
@@ -685,7 +790,7 @@ pub async fn backup_waiting(app: AppHandle) -> Result<Option<usize>, String> {
     let Some(sender) = read_sender(&data_dir) else {
         return Ok(None);
     };
-    Ok(waiting_for(sender.vault_id).await.ok())
+    Ok(waiting_for(&data_dir, sender.vault_id).await.ok())
 }
 
 /// For the job: the count, or -1 when it could not be read.
@@ -694,7 +799,7 @@ pub fn waiting_from_job(data_dir: &Path) -> i64 {
     let Some(sender) = read_sender(data_dir) else {
         return -1;
     };
-    tauri::async_runtime::block_on(waiting_for(sender.vault_id))
+    tauri::async_runtime::block_on(waiting_for(data_dir, sender.vault_id))
         .map(|n| n as i64)
         .unwrap_or(-1)
 }
@@ -829,7 +934,7 @@ fn send_one(
         .ok()
         .and_then(|b| b.try_into().ok())
         .ok_or("The key phone backup sends with could not be read. Turn Phone backup off and on again.")?;
-    let target = send_target(sender.vault_id)
+    let target = send_target(&data_dir, sender.vault_id)
         .ok_or("This silo's backup storage settings could not be read.")?;
     let store = target.config.open().map_err(|e| e.to_string())?;
     let identity = inbox::SenderIdentity {
@@ -997,6 +1102,108 @@ mod ios_job {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn folder(path: &str) -> BackupTarget {
+        BackupTarget {
+            config: silentsilo_store::StoreConfig::Folder { path: path.into() },
+            label: String::new(),
+            role: TargetRole::Working,
+        }
+    }
+
+    #[test]
+    fn another_silos_sent_items_are_never_checked_or_sent_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let sender = |vault_id: Uuid| {
+            serde_json::json!({
+                "vault_id": vault_id, "sender_id": Uuid::new_v4(), "key_id": Uuid::new_v4(),
+                "inbox_public": "04", "label": "Phone"
+            })
+            .to_string()
+        };
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        std::fs::write(sender_path(dir.path()), sender(a)).unwrap();
+        record_sent(dir.path(), Uuid::new_v4(), "photo", "1:2");
+        let mut ledger = load_ledger(dir.path());
+        ledger.resend = ledger.sent.clone();
+        save_ledger(dir.path(), &ledger);
+        assert_ne!(resends(dir.path()), "[]");
+        // Backup turned off, then on for another silo.
+        std::fs::remove_file(sender_path(dir.path())).unwrap();
+        std::fs::write(sender_path(dir.path()), sender(b)).unwrap();
+        assert_eq!(resends(dir.path()), "[]");
+        assert!(current_ledger(dir.path()).sent.is_empty());
+    }
+
+    #[test]
+    fn a_sender_file_is_replaced_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let file: SenderFile = serde_json::from_value(serde_json::json!({
+            "vault_id": Uuid::new_v4(), "sender_id": Uuid::new_v4(), "key_id": Uuid::new_v4(),
+            "inbox_public": "04", "label": "Phone"
+        }))
+        .unwrap();
+        write_sender(dir.path(), &file).unwrap();
+        assert_eq!(read_sender(dir.path()).unwrap().vault_id, file.vault_id);
+        assert!(!sender_path(dir.path()).with_extension("json.part").exists());
+    }
+
+    #[test]
+    fn phone_backup_is_known_to_send_only_to_its_own_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault_id = Uuid::new_v4();
+        let (a, b) = (folder("/sends/a"), folder("/sends/b"));
+        silentsilo_vault::save_targets(vault_id, &[a.clone(), b.clone()]).unwrap();
+        let file = serde_json::json!({
+            "vault_id": vault_id, "sender_id": Uuid::new_v4(), "key_id": Uuid::new_v4(),
+            "inbox_public": "04", "label": "Phone", "target": b.config.target_id()
+        });
+        std::fs::write(sender_path(dir.path()), file.to_string()).unwrap();
+        assert!(sends_to(dir.path(), vault_id, b.config.target_id()));
+        assert!(!sends_to(dir.path(), vault_id, a.config.target_id()));
+        assert!(!sends_to(dir.path(), Uuid::new_v4(), b.config.target_id()));
+        silentsilo_vault::save_targets(vault_id, &[]).unwrap();
+    }
+
+    #[test]
+    fn photos_go_to_the_first_destination_no_device_keeps_never_delete() {
+        let (a, mut b) = (folder("/pick/a"), folder("/pick/b"));
+        let mut kept = a.clone();
+        kept.role = TargetRole::Archive;
+        let picked = pick_ordinary(vec![kept.clone(), b.clone()]).unwrap();
+        assert_eq!(picked.config.target_id(), b.config.target_id());
+        // Only never-delete ones: the first, as before.
+        b.role = TargetRole::Archive;
+        let picked = pick_ordinary(vec![kept.clone(), b]).unwrap();
+        assert_eq!(picked.config.target_id(), kept.config.target_id());
+        assert!(pick_ordinary(Vec::new()).is_none());
+    }
+
+    #[test]
+    fn a_sender_set_up_before_1_7_keeps_its_destination_and_stops_when_it_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault_id = Uuid::new_v4();
+        let (a, b) = (folder("/sender-test/a"), folder("/sender-test/b"));
+        silentsilo_vault::save_targets(vault_id, &[a.clone(), b.clone()]).unwrap();
+        // As written before 1.7: no destination recorded.
+        let old = serde_json::json!({
+            "vault_id": vault_id, "sender_id": Uuid::new_v4(), "key_id": Uuid::new_v4(),
+            "inbox_public": "04", "label": "Phone"
+        });
+        std::fs::write(sender_path(dir.path()), old.to_string()).unwrap();
+
+        let chosen = send_target(dir.path(), vault_id).unwrap();
+        assert_eq!(chosen.config.target_id(), a.config.target_id());
+        assert_eq!(
+            read_sender(dir.path()).unwrap().target,
+            Some(a.config.target_id()),
+            "not pinned"
+        );
+        // The destination it was registered on goes: nothing, not B.
+        silentsilo_vault::save_targets(vault_id, std::slice::from_ref(&b)).unwrap();
+        assert!(send_target(dir.path(), vault_id).is_none());
+        silentsilo_vault::save_targets(vault_id, &[]).unwrap();
+    }
 
     #[test]
     fn a_resend_is_listed_until_resolved_and_a_new_send_clears_it() {

@@ -327,6 +327,7 @@ export default function App() {
             sends={phase.sends}
             shared={shared}
             onSentShared={() => setShared([])}
+            onSentOne={(uri) => setShared((waiting) => waiting.filter((f) => f.uri !== uri))}
             onUnlocked={() => void refresh()}
           />
         );

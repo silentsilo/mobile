@@ -81,6 +81,9 @@ export type ICloudStatus = { supported: boolean; found: boolean; folders: string
 export type CloudKind = "onedrive" | "dropbox" | "google-drive";
 
 /** One place the silo backs up to, as `backup_targets_list` gives it. */
+/** A device of the silo and the destinations it writes to, by id. */
+export type IslandDevice = { name: string; thisDevice: boolean; copies: string[] };
+
 export type CopyView = {
   id: string;
   label: string;
@@ -91,7 +94,6 @@ export type CopyView = {
     | { kind: "folder"; path: string }
     | { kind: CloudKind; account: string; folder: string }
     | { kind: "icloud"; folder: string };
-  primary: boolean;
   /** Unix seconds; 0 for never, or not known while locked. */
   lastSuccess: number;
   archive: boolean;
@@ -296,12 +298,18 @@ export const api = {
   resumeNewSilo: () => invoke<VaultMeta>("silo_resume_new"),
   /** The only time the code is shown. */
   createRecovery: () => invoke<string>("recovery_create"),
-  storageView: () => invoke<StorageView>("storage_view"),
+  /** One destination as the form shows it; the first when `id` is left out. */
+  storageView: (id?: string) => invoke<StorageView>("storage_view", { id: id ?? null }),
   saveStorage: (config: StoreConfigInput) => invoke<void>("storage_save", { config }),
   copies: () => invoke<CopyView[]>("backup_targets_list"),
-  addCopy: (config: StoreConfigInput) => invoke<void>("backup_target_add", { config }),
+  addCopy: (config: StoreConfigInput, archive = false) =>
+    invoke<void>("backup_target_add", { config, archive }),
+  updateCopy: (id: string, config: StoreConfigInput, archive: boolean) =>
+    invoke<void>("backup_target_update", { id, config, archive }),
+  /** Devices with no destination in common with all the others, or `null`. */
+  islands: (without?: string) => invoke<IslandDevice[] | null>("backup_islands", { without: without ?? null }),
   removeCopy: (id: string) => invoke<void>("backup_target_remove", { id }),
-  /** Fills a copy from the main one; `fill-progress` reports it. */
+  /** Fills a destination from the most up-to-date other one; `fill-progress` reports it. */
   fillCopy: (id: string) => invoke<number>("backup_target_fill", { id }),
   stopFill: () => invoke<void>("backup_target_fill_stop"),
   cloudProviders: () => invoke<string[]>("cloud_providers"),
@@ -499,6 +507,8 @@ export const api = {
   restoreFolder: (folderId: string) => invoke<FolderEntry>("vault_restore_folder", { folderId }),
   /** Every trashed entry when `ids` is empty. */
   purgeTrash: (ids: string[]) => invoke<number>("vault_purge_trash", { ids }),
+  /** Empties the trash of the items the screen listed, `shown`. */
+  emptyTrash: (shown: string[]) => invoke<number>("vault_purge_trash", { ids: [], shown }),
 
   listSilos: () => invoke<{ id: string; name: string; active: boolean; unlocked: boolean }[]>("silo_list"),
   switchSilo: (siloId: string) => invoke<void>("silo_switch", { siloId }),

@@ -2,6 +2,7 @@ import { Fingerprint, RectangleEllipsis, ScanFace } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Offered } from "../api";
 import { formatAppError } from "../shared/errors";
+import { sendEach } from "../shared/importing";
 import { isComplete } from "../shared/recoveryCode";
 import { Notice, Sheet } from "../ui/chrome";
 import { isIOS } from "../ui/platform";
@@ -19,6 +20,7 @@ export function Unlock({
   autoPrompt,
   shared = [],
   onSentShared,
+  onSentOne,
   onUnlocked,
   password,
   sends = false,
@@ -32,6 +34,8 @@ export function Unlock({
   sends?: boolean;
   shared?: Offered[];
   onSentShared?: () => void;
+  /** One shared file reached the inbox. */
+  onSentOne?: (uri: string) => void;
   onUnlocked: () => void;
 }) {
   useLocale();
@@ -114,7 +118,8 @@ export function Unlock({
     setBusy(true);
     setError(null);
     try {
-      for (const file of shared) await api.shareToInbox(file);
+      // Each one leaves the list once sent: a retry sends only the rest.
+      await sendEach(shared, (file) => api.shareToInbox(file), (file) => onSentOne?.(file.uri));
       onSentShared?.();
     } catch (e) {
       setError(formatAppError(e));

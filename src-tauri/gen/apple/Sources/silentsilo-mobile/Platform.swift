@@ -406,7 +406,15 @@ public func ssTakeShared() -> UnsafeMutablePointer<CChar>? {
     let folders = try? manager.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)
   {
     let taken = store
-    // A folder whose name starts with "." is still being written.
+    // A folder whose name starts with "." is still being written; one a
+    // day old was left by an extension the system stopped half way, and
+    // holds a part of someone's file: removed.
+    for folder in folders where folder.lastPathComponent.hasPrefix(".") {
+      let made = (try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
+      if Date().timeIntervalSince(made) > 24 * 60 * 60 {
+        try? manager.removeItem(at: folder)
+      }
+    }
     for folder in folders where !folder.lastPathComponent.hasPrefix(".") {
       guard let file = (try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))?.first
       else { continue }

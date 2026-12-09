@@ -218,16 +218,27 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
       invoke.resolve(answer)
       return
     }
+    // Opened here, before the app is back in front: coming back clears the
+    // opened copies, and a copy started after that wrote an empty file. An
+    // open file keeps its bytes once its name is gone.
+    val input = try {
+      file.inputStream()
+    } catch (e: Exception) {
+      file.delete()
+      invoke.reject("The file could not be saved there: ${e.message}")
+      return
+    }
     // Off the main thread: a large file takes a while to copy.
     Thread {
       try {
         val out = activity.contentResolver.openOutputStream(uri, "w") ?: throw IllegalStateException("no stream")
-        out.use { sink -> file.inputStream().use { it.copyTo(sink) } }
+        out.use { sink -> input.use { it.copyTo(sink) } }
         answer.put("done", true)
         invoke.resolve(answer)
       } catch (e: Exception) {
         invoke.reject("The file could not be saved there: ${e.message}")
       } finally {
+        input.close()
         file.delete()
       }
     }.start()

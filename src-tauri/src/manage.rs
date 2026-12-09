@@ -208,8 +208,14 @@ pub fn vault_purge_trash(
     app: AppHandle,
     state: State<'_, AppState>,
     ids: Vec<String>,
+    shown: Option<Vec<String>>,
 ) -> Result<u64, String> {
     let ids: Vec<Uuid> = ids.iter().map(|raw| id(raw)).collect::<Result<_, _>>()?;
+    // Emptying: the items the screen listed. What another device trashed
+    // since stays for the user to see.
+    let shown: Option<Vec<Uuid>> = shown
+        .map(|all| all.iter().map(|raw| id(raw)).collect::<Result<_, _>>())
+        .transpose()?;
     let silo = active_silo(&state)?;
     let purge = crate::audit::event(crate::audit::codes::FILE_PURGED);
     crate::audit::record(
@@ -222,7 +228,10 @@ pub fn vault_purge_trash(
     )?;
     let (removed, blobs) = state.with_vfs(|_session, vfs| {
         if ids.is_empty() {
-            vfs.empty_trash()
+            match &shown {
+                Some(shown) => vfs.empty_trash_shown(shown),
+                None => vfs.empty_trash(),
+            }
         } else {
             vfs.purge_items(&ids)
         }

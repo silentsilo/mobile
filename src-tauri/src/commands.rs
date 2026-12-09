@@ -560,6 +560,90 @@ pub async fn vault_unlock(app: AppHandle, state: State<'_, AppState>) -> Result<
     Ok(meta)
 }
 
+/// Opens the silo with the recovery code: this phone's envelope first, and
+/// when it is missing or does not take the code (made on a device that
+/// writes elsewhere), every destination's, newest first. An envelope a
+/// marker on any destination turned off is refused even where it opens: a
+/// never-delete destination keeps the envelope of a code turned off.
+async fn open_with_code_anywhere(
+    silo: &silentsilo_vault::SiloEntry,
+    code: &zeroize::Zeroizing<String>,
+) -> Result<(silentsilo_vault::VaultSession, VaultMeta), String> {
+    let wrong = |e: &str| e.ends_with("err.code_wrong");
+    let open = |envelope: silentsilo_vault::RecoveryEnvelope| {
+        let (root, code, id) = (silo.path.clone(), code.clone(), silo.id);
+        tauri::async_runtime::spawn_blocking(move || {
+            flows::open_with_recovery(root, &envelope, &code, id)
+        })
+    };
+    let mut local_refused = false;
+    if silentsilo_vault::has_recovery_code(&silo.path) {
+        let envelope =
+            silentsilo_vault::load_recovery_envelope(&silo.path).map_err(|e| e.to_string())?;
+        match open(envelope).await.map_err(|e| e.to_string())? {
+            Ok(opened) => return Ok(opened),
+            Err(e) if wrong(&e) => local_refused = true,
+            Err(e) => return Err(e),
+        }
+    }
+    let opened = crate::password::opened_destinations(silo.id);
+    let stores: Vec<&dyn silentsilo_store::ObjectStore> = opened.iter().map(|s| &**s).collect();
+    let stored = silentsilo_sync::stored_recovery_envelopes(&stores).await;
+    if stored.is_empty() {
+        return Err(if local_refused {
+            silentsilo_core::coded!(
+                "err.code_wrong",
+                "That recovery code does not match this silo."
+            )
+            .into()
+        } else {
+            silentsilo_core::coded!(
+                "err.no_recovery_code",
+                "No recovery code is set up for this silo."
+            )
+            .into()
+        });
+    }
+    // Unwrapped first and checked, opened only after: nothing of the silo
+    // is touched for a code turned off, and an envelope under an earlier key
+    // (kept on a never-delete destination) is passed over, not the end.
+    for envelope in stored {
+        let made = envelope.created_at;
+        let unwrapped = {
+            let code = code.clone();
+            tauri::async_runtime::spawn_blocking(move || flows::unwrap_recovery(&envelope, &code))
+                .await
+                .map_err(|e| e.to_string())?
+        };
+        let dek = match unwrapped {
+            Ok(dek) => dek,
+            Err(e) if wrong(&e) => continue,
+            Err(e) => return Err(e),
+        };
+        let Ok(kek) = silentsilo_vault::load_kek(&silo.path, &dek) else {
+            continue;
+        };
+        if silentsilo_sync::recovery_turned_off_since(&stores, &kek, &dek, made).await {
+            return Err(silentsilo_core::coded!(
+                "err.code_turned_off",
+                "That recovery code was turned off. Use a key, or the code made after it."
+            )
+            .into());
+        }
+        let (root, id) = (silo.path.clone(), silo.id);
+        return tauri::async_runtime::spawn_blocking(move || {
+            flows::open_with_recovered_dek(root, dek, id)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    Err(silentsilo_core::coded!(
+        "err.code_wrong",
+        "That recovery code does not match this silo."
+    )
+    .into())
+}
+
 #[tauri::command]
 pub async fn vault_unlock_with_recovery(
     app: AppHandle,
@@ -568,14 +652,7 @@ pub async fn vault_unlock_with_recovery(
 ) -> Result<VaultMeta, String> {
     let code = zeroize::Zeroizing::new(code);
     let silo = active_silo(&state)?;
-    let store = silentsilo_vault::load_s3_config(silo.id).and_then(|c| c.open().ok());
-    let envelope = flows::recovery_envelope_for(&silo.path, store.as_deref()).await?;
-    let root = silo.path.clone();
-    let (session, meta) = tauri::async_runtime::spawn_blocking(move || {
-        flows::open_with_recovery(root, &envelope, &code, silo.id)
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+    let (session, meta) = open_with_code_anywhere(&silo, &code).await?;
     silentsilo_app::wipe_open_scratch(&silo.path);
     state.open_session(&host(&app), silo.id, session)?;
     wake_sync(&app, [silo.id]);

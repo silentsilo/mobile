@@ -223,7 +223,7 @@ pub async fn vault_import_offered(
         let entry = tauri::async_runtime::spawn_blocking(move || {
             let state = app2.state::<AppState>();
             let mime = Some(file.mime_type.as_str()).filter(|m| !m.is_empty());
-            silentsilo_app::files::import_file(
+            silentsilo_app::files::import_new_file(
                 &state,
                 &silo,
                 folder_id,
@@ -253,7 +253,7 @@ pub async fn vault_import_offered(
             let state = app2.state::<AppState>();
             let mut source = std::fs::File::open(&picked).map_err(|e| e.to_string())?;
             let mime = Some(file.mime_type.as_str()).filter(|m| !m.is_empty());
-            silentsilo_app::files::import_file(
+            silentsilo_app::files::import_new_file(
                 &state,
                 &silo,
                 folder_id,
@@ -264,8 +264,7 @@ pub async fn vault_import_offered(
         })
         .await
         .map_err(|e| e.to_string())?;
-        let _ = std::fs::remove_file(&path);
-        let entry = entry?;
+        let entry = sealed_then_removed(&path, entry)?;
         crate::audit::file_added(&app, &entry);
         let _ = app.emit("vault-changed", ());
         Ok(entry)
@@ -472,6 +471,21 @@ pub async fn files_discard_left_photos(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// The source of an import removed once it is sealed into the silo, and
+/// only then: a photo just taken, or a file shared from another app, is the
+/// only copy there is. Left in place, it is offered again (the camera's
+/// leftovers, the share inbox) instead of being lost to a silo that locked
+/// or a full disk.
+fn sealed_then_removed<T>(
+    source: &std::path::Path,
+    result: Result<T, String>,
+) -> Result<T, String> {
+    if result.is_ok() {
+        let _ = std::fs::remove_file(source);
+    }
+    result
+}
+
 /// Adds the photo the camera just wrote, then removes it from the cache.
 #[tauri::command]
 pub async fn vault_import_photo(
@@ -503,7 +517,7 @@ pub async fn vault_import_photo(
     let result = tauri::async_runtime::spawn_blocking(move || {
         let state = app2.state::<AppState>();
         let mut source = std::fs::File::open(&taken).map_err(|e| e.to_string())?;
-        silentsilo_app::files::import_file(
+        silentsilo_app::files::import_new_file(
             &state,
             &silo,
             folder_id,
@@ -513,9 +527,8 @@ pub async fn vault_import_photo(
         )
     })
     .await
-    .map_err(|e| e.to_string());
-    let _ = std::fs::remove_file(&path);
-    let entry = result??;
+    .map_err(|e| e.to_string())?;
+    let entry = sealed_then_removed(&path, result)?;
     crate::audit::file_added(&app, &entry);
     let _ = app.emit("vault-changed", ());
     Ok(entry)
@@ -590,5 +603,25 @@ pub async fn share_to_inbox(app: AppHandle, file: Offered) -> Result<(), String>
     {
         let _ = (app, file);
         Err("This build cannot reach the phone's files.".into())
+    }
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::sealed_then_removed;
+
+    #[test]
+    fn a_source_goes_only_once_its_import_is_sealed() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("photo.jpg");
+        std::fs::write(&photo, b"jpeg").unwrap();
+        let failed: Result<(), String> = sealed_then_removed(&photo, Err("locked".into()));
+        assert!(failed.is_err());
+        assert!(
+            photo.is_file(),
+            "the only copy of a photo went with a failed import"
+        );
+        assert!(sealed_then_removed(&photo, Ok(())).is_ok());
+        assert!(!photo.exists());
     }
 }

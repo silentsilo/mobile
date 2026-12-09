@@ -275,8 +275,10 @@ pub async fn password_set(
         crate::presence::require(&app, &state, &silo, Action::PasswordChange).await?;
     }
     let (dek, kek) = keys_of(&state, silo.id)?;
-    let store = silentsilo_vault::load_s3_config(silo.id).and_then(|c| c.open().ok());
-    let stores: Vec<&dyn ObjectStore> = store.iter().map(|s| &**s).collect();
+    // Every destination, not the first alone: a device that joins through
+    // another one finds the password there too.
+    let opened = opened_destinations(silo.id);
+    let stores: Vec<&dyn ObjectStore> = opened.iter().map(|s| &**s).collect();
     flows::set_unlock_password(
         flows::OpenSilo {
             root: &silo.path,
@@ -315,13 +317,15 @@ pub async fn password_remove(app: AppHandle, state: State<'_, AppState>) -> Resu
         return Err(LAST_WAY_IN.into());
     }
     crate::presence::confirm(&app, &state, &silo, Action::PasswordChange).await?;
-    let (_, kek) = keys_of(&state, silo.id)?;
+    let (dek, kek) = keys_of(&state, silo.id)?;
+    // This phone's own roles, as for every key change: the role shared in
+    // storage keeps content, never a password that was removed.
     let targets: Vec<(Box<dyn ObjectStore>, bool)> = silentsilo_vault::load_targets(silo.id)
         .into_iter()
         .filter_map(|t| Some((t.config.open().ok()?, t.role.allows_delete())))
         .collect();
     let pairs: Vec<(&dyn ObjectStore, bool)> = targets.iter().map(|(s, d)| (&**s, *d)).collect();
-    flows::remove_unlock_password(&silo.path, &kek, &pairs, usable).await?;
+    flows::remove_unlock_password_by(&silo.path, &kek, &dek, &pairs, usable).await?;
     crate::audit::record_off_thread(
         &app,
         crate::audit::event(crate::audit::codes::PASSWORD_REMOVED),
@@ -454,22 +458,7 @@ pub async fn vault_unlock_with_password(
     };
     let opened = match opened {
         Err(e) if flows::is_wrong_password(&e) => {
-            let store = silentsilo_vault::load_s3_config(silo.id).and_then(|c| c.open().ok());
-            use silentsilo_sync::unlock_password::{
-                StoredPassword, fetch_password_envelope, removal_marker_bytes,
-            };
-            let stored = match store {
-                Some(store) => match fetch_password_envelope(&*store).await {
-                    // A marker that cannot be read is taken as one that says
-                    // so: the copy in storage is then not tried.
-                    Ok(StoredPassword::Envelope(envelope)) => removal_marker_bytes(&*store)
-                        .await
-                        .ok()
-                        .map(|marker| (envelope, marker)),
-                    _ => None,
-                },
-                None => None,
-            };
+            let stored = stored_password(silo.id).await;
             match stored {
                 Some((envelope, marker)) => {
                     let (root, password) = (silo.path.clone(), password.clone());
@@ -512,6 +501,55 @@ pub async fn vault_unlock_with_password(
     )
     .await?;
     Ok(meta)
+}
+
+/// Every destination of the silo, opened, ordinary ones first: a reader
+/// tries those before a never-delete one that may keep what was turned off.
+pub(crate) fn opened_destinations(silo_id: uuid::Uuid) -> Vec<Box<dyn ObjectStore>> {
+    let mut targets = silentsilo_vault::load_targets(silo_id);
+    targets.sort_by_key(|t| !t.role.allows_delete());
+    targets
+        .into_iter()
+        .filter_map(|t| t.config.open().ok())
+        .collect()
+}
+
+/// The newest password envelope on any destination, with the removal marker
+/// of its own destination, or else the first found on any: markers are
+/// passed between destinations, so one found anywhere counts.
+async fn stored_password(
+    silo_id: uuid::Uuid,
+) -> Option<(
+    silentsilo_vault::password::PasswordEnvelope,
+    Option<Vec<u8>>,
+)> {
+    use silentsilo_sync::unlock_password::{
+        StoredPassword, fetch_password_envelope, removal_marker_bytes,
+    };
+    let mut newest: Option<(
+        silentsilo_vault::password::PasswordEnvelope,
+        Option<Vec<u8>>,
+    )> = None;
+    let mut any_marker: Option<Vec<u8>> = None;
+    for store in opened_destinations(silo_id) {
+        // A destination whose marker cannot be read (out of reach on mobile
+        // data) is passed over: its envelope is not tried, the others are.
+        let Ok(marker) = removal_marker_bytes(&*store).await else {
+            continue;
+        };
+        if any_marker.is_none() {
+            any_marker.clone_from(&marker);
+        }
+        if let Ok(StoredPassword::Envelope(envelope)) = fetch_password_envelope(&*store).await
+            && newest
+                .as_ref()
+                .is_none_or(|(held, _)| envelope.created_at > held.created_at)
+        {
+            newest = Some((envelope, marker));
+        }
+    }
+    let (envelope, marker) = newest?;
+    Some((envelope, marker.or(any_marker)))
 }
 
 /// Sets this phone up with a silo from its storage, opened with the unlock

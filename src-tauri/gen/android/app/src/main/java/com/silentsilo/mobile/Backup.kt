@@ -83,6 +83,17 @@ class BackupPrefs(context: Context) {
   }
 }
 
+/** The deferred list with `key` at its end, once. */
+fun withDeferred(deferred: String, key: String): String =
+  (deferred.split(',').filter { it.isNotBlank() } + key).distinct().joinToString(",")
+
+/** Whether phone backup has anything to do: videos alone count too. */
+fun backupIsOn(vaultId: String, photos: Boolean, videos: Boolean, contacts: Boolean): Boolean =
+  vaultId.isNotEmpty() && (photos || videos || contacts)
+
+/** Whether a new photo or video should start a run. */
+fun watchesMedia(photos: Boolean, videos: Boolean): Boolean = photos || videos
+
 object BackupScheduler {
   private const val CONTENT_JOB = 7101
   private const val PERIODIC_JOB = 7102
@@ -96,11 +107,12 @@ object BackupScheduler {
   fun schedule(context: Context, replace: Boolean = true) {
     val prefs = BackupPrefs(context)
     val scheduler = context.getSystemService(JobScheduler::class.java)
-    if (prefs.vaultId.isEmpty() || (!prefs.photos && !prefs.contacts)) {
+    if (!backupIsOn(prefs.vaultId, prefs.photos, prefs.videos, prefs.contacts)) {
       cancel(context)
       return
     }
-    if (prefs.photos && (replace || scheduler.getPendingJob(CONTENT_JOB) == null)) {
+    val media = watchesMedia(prefs.photos, prefs.videos)
+    if (media && (replace || scheduler.getPendingJob(CONTENT_JOB) == null)) {
       scheduler.schedule(
         builder(context, CONTENT_JOB, prefs)
           .addTriggerContentUri(
@@ -119,7 +131,7 @@ object BackupScheduler {
           .setTriggerContentMaxDelay(TimeUnit.MINUTES.toMillis(10))
           .build()
       )
-    } else if (!prefs.photos) {
+    } else if (!media) {
       scheduler.cancel(CONTENT_JOB)
     }
     if (replace || scheduler.getPendingJob(PERIODIC_JOB) == null) {
@@ -486,7 +498,7 @@ class BackupRunner(private val context: Context) {
           prefs.stuckRuns = 1
         }
         if (prefs.stuckRuns > 3) {
-          prefs.deferred = (prefs.deferred.split(',').filter { it.isNotBlank() } + key).distinct().joinToString(",")
+          prefs.deferred = withDeferred(prefs.deferred, key)
           prefs.stuckItem = ""
           advance(dateAdded, id, key)
           continue
@@ -505,6 +517,9 @@ class BackupRunner(private val context: Context) {
           prefs.lastError = ""
         } else {
           prefs.lastError = "$name: ${outcome.removePrefix("skip: ")}"
+          // Tried again at the end of a run rather than passed for good: a
+          // file the system would not open this once is a photo all the same.
+          prefs.deferred = withDeferred(prefs.deferred, key)
         }
         advance(dateAdded, id, key)
       }

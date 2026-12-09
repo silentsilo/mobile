@@ -223,15 +223,28 @@ pub struct StorageView {
     auth_method: String,
     /// The SFTP server key confirmed before, to notice when it changes.
     host_fingerprint: String,
-    /// How many copies the silo has; the phone changes only the first.
+    /// How many destinations the silo has.
     copies: usize,
 }
 
+/// One destination as the form shows it, `id` or else the first, to edit.
 #[tauri::command(async)]
-pub fn storage_view(state: State<'_, AppState>) -> Result<StorageView, String> {
+pub fn storage_view(state: State<'_, AppState>, id: Option<String>) -> Result<StorageView, String> {
     let silo = active_silo(&state)?;
     let targets = silentsilo_vault::load_targets(silo.id);
-    let Some(first) = targets.first() else {
+    let chosen = match id {
+        Some(id) => Some(
+            targets
+                .iter()
+                .find(|t| t.config.target_id().to_string() == id)
+                .ok_or(silentsilo_core::coded!(
+                    "err.copy_not_found",
+                    "That backup destination is not set up for this silo."
+                ))?,
+        ),
+        None => targets.first(),
+    };
+    let Some(first) = chosen else {
         return Ok(StorageView::default());
     };
     let mut view = StorageView {
@@ -271,7 +284,6 @@ pub fn storage_view(state: State<'_, AppState>) -> Result<StorageView, String> {
             view.kind = "icloud".into();
             view.path = c.folder.clone();
         }
-        // Set up on a computer; the phone shows it and cannot sign in yet.
         StoreConfig::OneDrive(c) | StoreConfig::Dropbox(c) | StoreConfig::GoogleDrive(c) => {
             view.kind = match &first.config {
                 StoreConfig::OneDrive(_) => "onedrive",
@@ -286,9 +298,10 @@ pub fn storage_view(state: State<'_, AppState>) -> Result<StorageView, String> {
     Ok(view)
 }
 
-/// Saves the open silo's backup storage, first or changed. A secret left
-/// empty keeps the one stored. Refused when the place cannot be written to
-/// or already holds another silo.
+/// Saves the open silo's first backup destination, while it is being set up.
+/// Later ones are added, changed and removed on the destinations list.
+/// Refused when the place cannot be written to or already holds another
+/// silo.
 #[tauri::command]
 pub async fn storage_save(
     app: AppHandle,
@@ -302,9 +315,17 @@ pub async fn storage_save(
     // Whoever reads the new place gets every change from now on.
     crate::presence::require(&app, &state, &silo, silentsilo_app::Action::BackupOrLog).await?;
     let mut targets = silentsilo_vault::load_targets(silo.id);
-    let existing = targets.first().map(|t| t.config.clone());
-    // A blank secret keeps the stored one, for the same server only.
-    let described = crate::cloud::describe(config, existing)?;
+    let described = crate::cloud::describe(config, None)?;
+    // The same place again is a retry after a save that stopped part way
+    // (a sign-in not yet stored): it carries on rather than refusing.
+    let retry = targets.len() == 1 && targets[0].config.target_id() == described.config.target_id();
+    if !targets.is_empty() && !retry {
+        return Err(silentsilo_core::coded!(
+            "err.destination_already_set",
+            "This silo already has a backup destination. Add another on the list."
+        )
+        .into());
+    }
     let config = described.config.clone();
     let store = &described.store;
     // The test write first: it makes a folder typed for a new copy (an
@@ -318,13 +339,14 @@ pub async fn storage_save(
         .await
         .map_err(|e| e.to_string())?;
 
-    match targets.first_mut() {
-        Some(first) => first.config = config,
-        None => targets.push(BackupTarget {
+    if retry {
+        targets[0].config = config;
+    } else {
+        targets.push(BackupTarget {
             config,
             label: String::new(),
             role: TargetRole::Working,
-        }),
+        });
     }
     silentsilo_vault::save_targets(silo.id, &targets).map_err(|e| e.to_string())?;
     described.adopt().await

@@ -235,6 +235,8 @@ pub fn run() {
             cloud::cloud_list_silos,
             copies::backup_targets_list,
             copies::backup_target_add,
+            copies::backup_target_update,
+            copies::backup_islands,
             copies::backup_target_remove,
             copies::backup_target_fill,
             copies::backup_target_fill_stop,

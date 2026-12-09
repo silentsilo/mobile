@@ -31,3 +31,19 @@ export function photoName(now = new Date()) {
   const two = (n: number) => String(n).padStart(2, "0");
   return `Photo ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}.${two(now.getMinutes())}.${two(now.getSeconds())}.jpg`;
 }
+
+/**
+ * Sends each file in turn and says which went, one by one, so a retry
+ * after a failure part way sends only the rest: a file sent twice is two
+ * items in the silo, and on iOS the first is already gone from the phone.
+ */
+export async function sendEach(
+  files: Offered[],
+  send: (file: Offered) => Promise<unknown>,
+  onSent: (file: Offered) => void,
+): Promise<void> {
+  for (const file of files) {
+    await send(file);
+    onSent(file);
+  }
+}

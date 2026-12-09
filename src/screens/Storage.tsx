@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type CopyView, type StorageView, type StoreConfigInput, type VersionsSettings } from "../api";
+import {
+  api,
+  type CopyView,
+  type IslandDevice,
+  type StorageView,
+  type StoreConfigInput,
+  type VersionsSettings,
+} from "../api";
 import { formatBytes } from "../shared/format";
 import { formatAppError } from "../shared/errors";
 import { t, useLocale } from "../i18n";
@@ -61,16 +68,33 @@ function written(copy: CopyView): string {
     : t("silo.copy_never");
 }
 
-/** Where the open silo backs up: the main copy, the others, and a new one. */
+/** One line per device of an islands warning: who, and where it writes. */
+function islandLines(devices: IslandDevice[], copies: CopyView[]): string[] {
+  return devices.map((device) => {
+    const who = device.thisDevice ? t("silo.island_this_phone") : device.name || t("silo.island_unnamed");
+    const where = device.copies
+      .map((id) => copies.find((c) => c.id === id))
+      .filter((c): c is CopyView => Boolean(c))
+      .map((c) => c.label || whereIs(c.config));
+    return where.length > 0
+      ? t("silo.island_device", { device: who, where: where.join(", ") })
+      : t("silo.island_device_none", { device: who });
+  });
+}
+
+/** Where the open silo backs up: every destination, all equal, and a new one. */
 export function Storage({ onBack }: { onBack: () => void }) {
   useLocale();
   const [current, setCurrent] = useState<StorageView | null>(null);
   const [copies, setCopies] = useState<CopyView[] | null>(null);
+  const [islands, setIslands] = useState<IslandDevice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
+  /// The destination being changed, with what the form starts from.
+  const [editing, setEditing] = useState<{ copy: CopyView; view: StorageView } | null>(null);
+  const [archive, setArchive] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<CopyView | null>(null);
-  /// A copy just added, offered a fill from the main one.
+  const [removing, setRemoving] = useState<{ copy: CopyView; islands: IslandDevice[] | null } | null>(null);
+  /// A destination just added, offered a fill from the most up-to-date other one.
   const [toFill, setToFill] = useState<CopyView | null>(null);
   const [filling, setFilling] = useState<{ done: number; total: number } | null>(null);
   const [stopping, setStopping] = useState(false);
@@ -87,32 +111,56 @@ export function Storage({ onBack }: { onBack: () => void }) {
   const load = useCallback(() => {
     api.storageView().then(setCurrent, (e) => setError(formatAppError(e)));
     api.copies().then(setCopies, (e) => setError(formatAppError(e)));
+    api.islands().then(setIslands, () => setIslands(null));
   }, []);
   useEffect(load, [load]);
-  // Each finished pass changes when a copy was last written.
+  // Each finished pass changes when a destination was last written.
   useEffect(() => {
     const stop = listen("sync-report", () => {
       api.copies().then(setCopies, () => undefined);
+      api.islands().then(setIslands, () => undefined);
     });
     return () => {
       void stop.then((unlisten) => unlisten());
     };
   }, []);
 
-  const save = async (config: StoreConfigInput) => {
+  /// The first destination of a silo that has none.
+  const saveFirst = async (config: StoreConfigInput) => {
     await api.saveStorage(config);
     toast(t("silo.toast_saved"));
     void api.syncNow().catch(() => undefined);
-    setEditing(false);
+    load();
+  };
+
+  const startEdit = async (copy: CopyView) => {
+    setError(null);
+    setAdding(false);
+    try {
+      const view = await api.storageView(copy.id);
+      setArchive(copy.archive);
+      setEditing({ copy, view });
+    } catch (e) {
+      setError(formatAppError(e));
+    }
+  };
+
+  const saveEdit = async (config: StoreConfigInput) => {
+    if (!editing) return;
+    await api.updateCopy(editing.copy.id, config, archive);
+    toast(t("silo.toast_saved"));
+    void api.syncNow().catch(() => undefined);
+    setEditing(null);
     load();
   };
 
   const add = async (config: StoreConfigInput) => {
     const before = new Set((copies ?? []).map((c) => c.id));
-    await api.addCopy(config);
+    await api.addCopy(config, archive);
     toast(t("silo.toast_copy_added"));
     void api.syncNow().catch(() => undefined);
     setAdding(false);
+    setArchive(false);
     load();
     // The records go at once; the files would only follow a hundred a day.
     const after = await api.copies().catch(() => null);
@@ -137,6 +185,11 @@ export function Storage({ onBack }: { onBack: () => void }) {
     }
   };
 
+  const askRemove = async (copy: CopyView) => {
+    const found = await api.islands(copy.id).catch(() => null);
+    setRemoving({ copy, islands: found });
+  };
+
   const remove = async (copy: CopyView) => {
     setRemoving(null);
     try {
@@ -148,8 +201,18 @@ export function Storage({ onBack }: { onBack: () => void }) {
     }
   };
 
-  const main = copies?.[0];
-  const others = copies?.slice(1) ?? [];
+  const list = copies ?? [];
+  const neverDelete = (
+    <label className="row" style={{ minHeight: 56, gap: 12 }}>
+      <input type="checkbox" checked={archive} onChange={(e) => setArchive(e.target.checked)} />
+      <span className="row-text" style={{ gap: 3 }}>
+        <span className="row-title">{t("silo.never_delete")}</span>
+        <span className="muted small" style={{ whiteSpace: "normal" }}>
+          {t("silo.never_delete_hint")}
+        </span>
+      </span>
+    </label>
+  );
 
   return (
     <div className="screen">
@@ -160,6 +223,16 @@ export function Storage({ onBack }: { onBack: () => void }) {
           {copies && copies.length === 0 && <p className="hint">{t("silo.storage_none")}</p>}
         </div>
         {error && <Notice tone="error">{error}</Notice>}
+        {islands && (
+          <Notice tone="error">
+            <span>{t("silo.islands")}</span>
+            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+              {islandLines(islands, list).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </Notice>
+        )}
         {filling && (
           <div className="notice" role="status" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <span>
@@ -182,81 +255,85 @@ export function Storage({ onBack }: { onBack: () => void }) {
         {!copies && !error && <Skeleton avatar={false} rows={2} />}
 
         {copies && copies.length === 0 && current && (
-          <StorageForm current={current} submitLabel={t("common.save")} busyLabel={t("silo.checking_storage")} onSubmit={save} />
+          <StorageForm current={current} submitLabel={t("common.save")} busyLabel={t("silo.checking_storage")} onSubmit={saveFirst} />
         )}
 
-        {main && !editing && (
+        {list.length > 0 && !editing && (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <span className="label" style={{ padding: "0 4px" }}>
-              {t("silo.main_copy")}
-            </span>
             <div className="panel">
-              <div className="row" style={{ minHeight: 64, padding: "10px 16px" }}>
-                <div className="row-text">
-                  <span className="row-title">{kindName(main.config.kind)}</span>
-                  <span className="row-sub">{whereIs(main.config)}</span>
-                  <span className="row-sub">{written(main)}</span>
-                </div>
-              </div>
-            </div>
-            {main.config.kind === "folder" ? (
-              <p className="hint small">{t("silo.folder_unreachable")}</p>
-            ) : (
-              <button className="btn secondary" onClick={() => setEditing(true)}>
-                {t("silo.change")}
-              </button>
-            )}
-          </div>
-        )}
-
-        {main && editing && current && (
-          <>
-            <p className="hint">{t("silo.change_hint")}</p>
-            <StorageForm current={current} submitLabel={t("common.save")} busyLabel={t("silo.checking_storage")} onSubmit={save} />
-            <button className="btn secondary" onClick={() => setEditing(false)}>
-              {t("common.cancel")}
-            </button>
-          </>
-        )}
-
-        {main && !editing && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <span className="label" style={{ padding: "0 4px" }}>
-              {t("silo.other_copies")}
-            </span>
-            {others.length > 0 ? (
-              <div className="panel">
-                {others.map((copy) => (
-                  <div key={copy.id} className="row" style={{ minHeight: 64, padding: "10px 16px" }}>
-                    <div className="row-text">
-                      <span className="row-title">{copy.label || kindName(copy.config.kind)}</span>
-                      <span className="row-sub">{whereIs(copy.config)}</span>
-                      <span className="row-sub">{written(copy)}</span>
-                    </div>
-                    <button className="text-btn" onClick={() => setRemoving(copy)}>
-                      {t("silo.remove")}
-                    </button>
+              {list.map((copy) => (
+                <div key={copy.id} className="row" style={{ minHeight: 64, padding: "10px 16px", gap: 8 }}>
+                  <div className="row-text">
+                    <span className="row-title">{copy.label || kindName(copy.config.kind)}</span>
+                    <span className="row-sub">{whereIs(copy.config)}</span>
+                    <span className="row-sub">{written(copy)}</span>
+                    {copy.archive && <span className="row-sub">{t("silo.tag_never_deletes")}</span>}
                   </div>
-                ))}
-              </div>
-            ) : (
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+                    {copy.config.kind !== "folder" && (
+                      <button className="text-btn" onClick={() => void startEdit(copy)}>
+                        {t("silo.change")}
+                      </button>
+                    )}
+                    {list.length > 1 && (
+                      <button className="text-btn" onClick={() => void askRemove(copy)}>
+                        {t("silo.remove")}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+            {list.some((c) => c.config.kind === "folder") && (
               <p className="hint small" style={{ padding: "0 4px" }}>
-                {t("silo.other_copies_hint")}
+                {t("silo.folder_unreachable")}
               </p>
             )}
             {!adding && (
-              <button className="btn secondary" onClick={() => setAdding(true)}>
+              <button
+                className="btn secondary"
+                onClick={() => {
+                  setArchive(false);
+                  setAdding(true);
+                }}
+              >
                 {t("silo.add_another")}
               </button>
             )}
           </div>
         )}
 
+        {editing && (
+          <>
+            <p className="hint">{t("silo.change_hint")}</p>
+            <StorageForm
+              current={editing.view}
+              submitLabel={t("common.save")}
+              busyLabel={t("silo.checking_storage")}
+              onSubmit={saveEdit}
+            />
+            <div className="panel">{neverDelete}</div>
+            {editing.copy.archive && !archive && (
+              <p className="hint small" style={{ padding: "0 4px" }}>
+                {t("silo.never_delete_off")}
+              </p>
+            )}
+            <button className="btn secondary" onClick={() => setEditing(null)}>
+              {t("common.cancel")}
+            </button>
+          </>
+        )}
+
         {copies && !editing && <EarlierVersions />}
 
         {adding && (
           <>
+            {/* Every file this phone adds goes up to every destination. */}
+            <p className="hint small" style={{ padding: "0 4px" }}>
+              {t("silo.add_another_hint")}
+            </p>
             <StorageForm submitLabel={t("silo.add_this_copy")} busyLabel={t("silo.checking_storage")} onSubmit={add} />
+            <div className="panel">{neverDelete}</div>
             <button className="btn secondary" onClick={() => setAdding(false)}>
               {t("common.cancel")}
             </button>
@@ -276,9 +353,23 @@ export function Storage({ onBack }: { onBack: () => void }) {
 
       <Sheet open={removing !== null} onClose={() => setRemoving(null)} title={t("silo.remove_copy_title")}>
         <p className="hint">
-          {removing ? t("silo.remove_copy_body", { where: `${kindName(removing.config.kind)}, ${whereIs(removing.config)}` }) : ""}
+          {removing
+            ? t("silo.remove_copy_body", {
+                where: `${kindName(removing.copy.config.kind)}, ${whereIs(removing.copy.config)}`,
+              })
+            : ""}
         </p>
-        <button className="btn danger" onClick={() => removing && void remove(removing)}>
+        {removing?.islands && (
+          <Notice tone="error">
+            <span>{t("silo.remove_islands")}</span>
+            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+              {islandLines(removing.islands, list).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </Notice>
+        )}
+        <button className="btn danger" onClick={() => removing && void remove(removing.copy)}>
           {t("silo.remove")}
         </button>
         <button className="btn secondary" onClick={() => setRemoving(null)}>

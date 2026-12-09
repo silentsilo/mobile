@@ -109,7 +109,7 @@ export function Trash({ sync, onBack }: { sync: SyncStatus | null; onBack: () =>
         </p>
         <button className="btn danger" onClick={() => {
             haptic("heavy");
-            void act(() => api.purgeTrash([]), t("files.trash_emptied"));
+            void act(() => api.emptyTrash((items ?? []).map((item) => item.id)), t("files.trash_emptied"));
           }}>
           {t("files.empty_trash")}
         </button>

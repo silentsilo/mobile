@@ -342,7 +342,6 @@ const handlers: Record<string, Handler> = {
       id: "11111111-1111-1111-1111-111111111111",
       label: "",
       config: { kind: "sftp", host: "nas.example.com", port: 22, username: "alex", path: "/backups/silo" },
-      primary: true,
       lastSuccess: Math.floor(Date.now() / 1000) - 600,
       archive: false,
     },
@@ -350,7 +349,6 @@ const handlers: Record<string, Handler> = {
       id: "22222222-2222-2222-2222-222222222222",
       label: "",
       config: { kind: "google-drive", account: "sam@gmail.com", folder: "Silo" },
-      primary: false,
       lastSuccess: Math.floor(Date.now() / 1000) - 3600,
       archive: false,
     },
@@ -358,6 +356,17 @@ const handlers: Record<string, Handler> = {
   backup_target_add: async () => {
     await wait(700);
   },
+  backup_target_update: async () => {
+    await wait(700);
+  },
+  // `?islands` shows the warning for devices with no destination in common.
+  backup_islands: () =>
+    new URLSearchParams(location.search).has("islands")
+      ? [
+          { name: "", thisDevice: true, copies: ["11111111-1111-1111-1111-111111111111"] },
+          { name: "Laptop", thisDevice: false, copies: ["22222222-2222-2222-2222-222222222222"] },
+        ]
+      : null,
   backup_target_remove: async () => {
     await wait(300);
   },
