@@ -934,7 +934,7 @@ fn send_one(
         .ok()
         .and_then(|b| b.try_into().ok())
         .ok_or("The key phone backup sends with could not be read. Turn Phone backup off and on again.")?;
-    let target = send_target(&data_dir, sender.vault_id)
+    let target = send_target(data_dir, sender.vault_id)
         .ok_or("This silo's backup storage settings could not be read.")?;
     let store = target.config.open().map_err(|e| e.to_string())?;
     let identity = inbox::SenderIdentity {
