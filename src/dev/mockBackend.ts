@@ -665,6 +665,9 @@ export function installMockBackend() {
       "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVQI12P8z8DAwMDAxMDAwMDAAAANHQEDOg4mPQAAAABJRU5ErkJggg==",
     metadata: { currentWebview: { label: "main", windowLabel: "main" }, currentWindow: { label: "main" } },
     invoke: (cmd: string, args: Record<string, unknown> = {}) => {
+      // The Playwright fixture sets this and collects the lines, so
+      // `scripts/coverage-map.mjs` can see which commands a test reached.
+      if (w.__SILENTSILO_RECORD_CALLS__) console.debug(`[mock-call] ${cmd}`);
       const handler = handlers[cmd];
       if (!handler) {
         console.warn(`[mock] no handler for ${cmd}`);

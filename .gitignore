@@ -33,3 +33,7 @@ src-tauri/gen/schemas
 # macOS metadata files copied over from a Mac
 ._*
 .DS_Store
+
+# Playwright run artifacts
+test-results/
+playwright-report/

@@ -1,0 +1,9 @@
+{
+  "about": "Commands no automated test reaches, each with the reason. scripts/coverage-map.mjs fails on any other command no test reaches. manual: covered by the release checklist, because it needs hardware or the OS. remove: registered but unused, to be taken out.",
+  "exceptions": {
+    "backup_disable": {
+      "status": "remove",
+      "why": "registered for the front end, which never calls it; backup.rs calls the function directly"
+    }
+  }
+}

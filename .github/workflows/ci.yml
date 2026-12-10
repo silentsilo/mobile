@@ -43,6 +43,10 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libssl-dev pkg-config
       - run: npm ci
       - run: npm run typecheck
+      # The coverage map's static half: every exception in
+      # e2e/coverage-map.json names a registered command, and every flow
+      # spec records the commands it reaches.
+      - run: node scripts/coverage-map.mjs
       - run: npm test
       # `tauri::generate_context!` needs the built frontend.
       - run: npm run build
@@ -51,6 +55,40 @@ jobs:
       # git, and a lockfile rewritten by a local `[patch]` must not build.
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+
+  # The UI flows, in a phone-sized browser against the mock backend: the
+  # wiring between screens, which the unit tests under src/ cannot see.
+  ui-flows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci --ignore-scripts
+      # `--with-deps` runs its own apt-get, out of reach of the -o flags, so
+      # the timeouts go in apt.conf.d where it picks them up.
+      - name: Cap apt when a mirror stalls
+        run: |
+          sudo tee /etc/apt/apt.conf.d/99-ci-timeouts >/dev/null <<'EOF'
+          Acquire::Retries "3";
+          Acquire::http::Timeout "30";
+          Acquire::https::Timeout "30";
+          EOF
+      - name: Browser for the flow tests
+        run: |
+          for attempt in 1 2 3; do
+            timeout -k 30 300 npx playwright install --with-deps chromium && exit 0
+            echo "playwright install stalled or failed (attempt $attempt)"
+            sudo pkill -9 -f apt-get || true
+            sudo dpkg --configure -a || true
+            sleep 10
+          done
+          exit 1
+      - run: npx playwright test
 
   guards:
     runs-on: ubuntu-latest
