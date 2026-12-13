@@ -11,6 +11,9 @@
 //
 //   gradlew assembleUniversalDebugAndroidTest -x rustBuildUniversalDebug
 //
+// The update test (7-update) needs the store release's commit built in debug
+// and named by SILENTSILO_E2E_OLD_APK; without it, it is skipped.
+//
 // Needs an emulator running, or SILENTSILO_E2E_AVD naming one to start; it
 // must have a screen lock and a fingerprint enrolled (emulator snapshot
 // `e2e-ready` when it exists). The silo backs up to S3 on this computer:
@@ -164,6 +167,7 @@ for (const file of files) {
     env: {
       ...process.env,
       SILENTSILO_E2E_ADB: adb,
+      SILENTSILO_E2E_APK: apk,
       SILENTSILO_E2E_SHARED: shared,
       // Each run its own folder in the bucket, so runs never meet.
       SILENTSILO_E2E_PREFIX: run.split(/[\\/]/).at(-1),
