@@ -9,6 +9,7 @@ import { join } from "node:path";
 
 import {
   click,
+  close,
   finger,
   joinWithCode,
   launch,
@@ -24,7 +25,7 @@ before(async () => {
   app = await launch();
 });
 after(async () => {
-  await app?.device.close();
+  await close(app, "4-files");
 });
 
 const more = (page, name) => page.getByRole("button", { name: `More for ${name}` }).click();
@@ -47,8 +48,14 @@ test("a picked file is renamed, moved, trashed and restored, and survives a rest
 
   await page.getByRole("button", { name: "Add to this folder" }).first().click();
   await click(page, "New folder");
-  await page.getByRole("dialog", { name: "New folder" }).getByPlaceholder("Folder name").fill("Home");
-  await page.getByRole("dialog", { name: "New folder" }).getByRole("button", { name: "Create" }).click();
+  await page
+    .getByRole("dialog", { name: "New folder" })
+    .getByPlaceholder("Folder name")
+    .fill("Home");
+  await page
+    .getByRole("dialog", { name: "New folder" })
+    .getByRole("button", { name: "Create" })
+    .click();
   await row(page, "Home").first().waitFor();
 
   await row(page, /^lease\.txt/).click();
@@ -61,7 +68,10 @@ test("a picked file is renamed, moved, trashed and restored, and survives a rest
 
   await more(page, "lease-2026.txt");
   await action(page, "lease-2026.txt", "Move to another folder");
-  await page.getByRole("dialog", { name: "Move lease-2026.txt" }).getByRole("button", { name: "Home" }).click();
+  await page
+    .getByRole("dialog", { name: "Move lease-2026.txt" })
+    .getByRole("button", { name: "Home" })
+    .click();
   await sees(page, "Moved.");
   await row(page, "Home").first().click();
   await row(page, /^lease-2026\.txt/).waitFor();
@@ -73,7 +83,10 @@ test("a picked file is renamed, moved, trashed and restored, and survives a rest
   await page.getByRole("tab", { name: "Silo" }).click();
   await page.getByRole("button", { name: /^Trash/ }).click();
   await page.getByRole("button", { name: /^lease-2026\.txt/ }).click();
-  await page.getByRole("dialog", { name: "lease-2026.txt" }).getByRole("button", { name: "Restore" }).click();
+  await page
+    .getByRole("dialog", { name: "lease-2026.txt" })
+    .getByRole("button", { name: "Restore" })
+    .click();
   await sees(page, "Restored.");
   await page.locator(".top-bar button").first().click();
   await syncNow(page);

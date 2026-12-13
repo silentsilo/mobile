@@ -43,16 +43,13 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
       Intent.ACTION_SEND_MULTIPLE -> parcelables(intent)
       else -> return
     }
-    // Content another app offers, never a raw path or this app's own files:
-    // those it would read with SilentSilo's access, not the sender's.
     val offered = uris.filter(::foreign)
     if (offered.isNotEmpty()) shared = offered
     // Handled once: a later restart of the activity must not share again.
     intent.action = Intent.ACTION_MAIN
   }
 
-  private fun foreign(uri: Uri): Boolean =
-    uri.scheme == "content" && uri.authority?.startsWith(activity.packageName) != true
+  private fun foreign(uri: Uri): Boolean = fromAnotherApp(uri, activity.packageName)
 
   @Suppress("DEPRECATION")
   private fun parcelable(intent: Intent): Uri? =
@@ -324,3 +321,9 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
     return list
   }
 }
+
+// Content another app offers, never a raw path or this app's own files:
+// those it would read with SilentSilo's access, not the sender's. A user id
+// in front ("0@") still names this app's own provider.
+internal fun fromAnotherApp(uri: Uri, ownPackage: String): Boolean =
+  uri.scheme == "content" && uri.authority?.substringAfterLast('@')?.startsWith(ownPackage) != true

@@ -214,3 +214,7 @@ jobs:
       - run: npx tauri android build --apk --target aarch64
         env:
           SILENTSILO_WITHOUT_GOOGLE: "1"
+      # The Kotlin unit tests (src/test); the instrumented ones need an
+      # emulator and run with npm run test:app.
+      - run: ./gradlew testUniversalDebugUnitTest
+        working-directory: src-tauri/gen/android

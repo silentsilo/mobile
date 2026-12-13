@@ -5,14 +5,23 @@
 
 import { after, before, test } from "node:test";
 
-import { UNLOCK_PASSWORD, click, fill, joinWithCode, launch, sees, syncNow } from "./app.mjs";
+import {
+  UNLOCK_PASSWORD,
+  click,
+  close,
+  fill,
+  joinWithCode,
+  launch,
+  sees,
+  syncNow,
+} from "./app.mjs";
 
 let app;
 before(async () => {
   app = await launch();
 });
 after(async () => {
-  await app?.device.close();
+  await close(app, "2-second-phone");
 });
 
 test("a second phone joins with the recovery code and sees the first phone's login", async () => {
@@ -36,7 +45,8 @@ test("a second phone joins with the recovery code and sees the first phone's log
   await sees(page, "Hard enough to guess.");
   await fill(page, "Type it again", UNLOCK_PASSWORD);
   await click(page, "Use this password");
-  await page.getByRole("button", { name: /Unlock password.*Set on/ }).waitFor();
+  // Argon2 at 256 MiB on translated arm64: tens of seconds on a busy machine.
+  await page.getByRole("button", { name: /Unlock password.*Set on/ }).waitFor({ timeout: 120_000 });
   await page.locator(".top-bar button").first().click();
   await syncNow(page);
 });

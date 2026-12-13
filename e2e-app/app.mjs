@@ -2,8 +2,8 @@
 // over Playwright, and the emulator's fingerprint sensor over adb.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { _android } from "@playwright/test";
 
 export const adb = process.env.SILENTSILO_E2E_ADB;
@@ -40,6 +40,26 @@ export async function launch() {
   return { device, page };
 }
 
+/** Closes the app, keeping its last screen and text beside the run's calls:
+ * on a failure, what the phone showed then. */
+export async function close(app, name) {
+  if (!app) return;
+  const run = dirname(process.env.SILENTSILO_E2E_SHARED ?? ".");
+  try {
+    writeFileSync(
+      join(run, `${name}-last.txt`),
+      await app.page.locator("body").innerText({ timeout: 5000 }),
+    );
+  } catch {}
+  try {
+    writeFileSync(
+      join(run, `${name}-last.png`),
+      execFileSync(adb, ["exec-out", "screencap", "-p"]),
+    );
+  } catch {}
+  await app.device.close();
+}
+
 /** Starts the app again, the way a phone does after it was swiped away. */
 export async function restart(device) {
   await device.close();
@@ -60,7 +80,10 @@ export const click = (page, name) =>
 
 /** The input labelled `label` (a sheet can carry the same name). */
 export const fill = (page, label, value) =>
-  page.locator("input, textarea").and(page.getByLabel(label, { exact: true })).fill(value);
+  page
+    .locator("input, textarea")
+    .and(page.getByLabel(label, { exact: true }))
+    .fill(value);
 
 export const sees = (page, text) =>
   page.getByText(text, { exact: false }).first().waitFor({ state: "visible" });
@@ -87,7 +110,9 @@ export async function syncNow(page) {
   await sync.click();
   await page.waitForFunction(
     () => {
-      const button = [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Sync now");
+      const button = [...document.querySelectorAll("button")].find(
+        (b) => b.innerText.trim() === "Sync now",
+      );
       return button && !button.disabled;
     },
     null,
@@ -125,7 +150,12 @@ function systemNodes() {
   return [...xml.matchAll(/<node [^>]*>/g)].map(([node]) => {
     const attr = (name) => node.match(new RegExp(`${name}="([^"]*)"`))?.[1] ?? "";
     const [x1, y1, x2, y2] = attr("bounds").match(/\d+/g).map(Number);
-    return { text: attr("text"), label: attr("content-desc"), x: (x1 + x2) >> 1, y: (y1 + y2) >> 1 };
+    return {
+      text: attr("text"),
+      label: attr("content-desc"),
+      x: (x1 + x2) >> 1,
+      y: (y1 + y2) >> 1,
+    };
   });
 }
 
@@ -146,7 +176,17 @@ export async function tapSystem(name) {
 export function pushDownload(local, name) {
   execFileSync(adb, ["push", local, `/sdcard/Download/${name}`]);
   // The picker lists what the media index holds, which a push does not update.
-  execFileSync(adb, ["shell", "content", "call", "--method", "scan_volume", "--uri", "content://media", "--arg", "external_primary"]);
+  execFileSync(adb, [
+    "shell",
+    "content",
+    "call",
+    "--method",
+    "scan_volume",
+    "--uri",
+    "content://media",
+    "--arg",
+    "external_primary",
+  ]);
 }
 
 /** In the system picker: Downloads, then the file. */

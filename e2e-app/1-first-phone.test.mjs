@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { click, fill, fillStorage, finger, launch, restart, sees, syncNow } from "./app.mjs";
+import { click, close, fill, fillStorage, finger, launch, restart, sees, syncNow } from "./app.mjs";
 
 const shared = process.env.SILENTSILO_E2E_SHARED;
 let app;
@@ -15,7 +15,7 @@ before(async () => {
   app = await launch();
 });
 after(async () => {
-  await app?.device.close();
+  await close(app, "1-first-phone");
 });
 
 test("a new silo is backed up, survives a restart and opens with the fingerprint", async () => {

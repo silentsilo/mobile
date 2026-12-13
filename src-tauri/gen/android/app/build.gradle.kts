@@ -41,6 +41,8 @@ android {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "com.silentsilo.mobile"
         minSdk = 31
+        // Kotlin tests on a device or emulator: e2e-app/run.mjs runs them.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
@@ -133,8 +135,8 @@ dependencies {
     // Certificate checks for S3 and WebDAV, called from Rust.
     implementation("org.rustls:rustls-platform-verifier:${rustlsPlatformVerifierVersion()}")
     testImplementation("junit:junit:4.13.2")
-    androidTestImplementation("androidx.test.ext:junit:1.1.4")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }
 
 apply(from = "tauri.build.gradle.kts")
