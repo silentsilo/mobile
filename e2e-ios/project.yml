@@ -1,0 +1,53 @@
+# The iOS end-to-end tests: XCUITest driving the e2e build of the real app
+# on a simulator, by its bundle id. The host app exists only because a UI
+# test bundle needs one. Generate with `xcodegen`, run with `run.sh`.
+name: SilentSiloE2E
+options:
+  bundleIdPrefix: com.silentsilo.e2e
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  E2EHost:
+    type: application
+    platform: iOS
+    sources: [Host]
+    info:
+      path: Host/Info.plist
+      properties:
+        UILaunchScreen: {}
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      CODE_SIGNING_ALLOWED: NO
+  SilentSiloUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: E2EHost
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      CODE_SIGNING_ALLOWED: NO
+      TEST_TARGET_NAME: E2EHost
+  # The app's Swift that needs nothing from the phone, compiled on its own.
+  SilentSiloLogicTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - LogicTests
+      - path: ../src-tauri/gen/apple/Sources/silentsilo-mobile/BackupRules.swift
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      CODE_SIGNING_ALLOWED: NO
+schemes:
+  SilentSiloUITests:
+    build:
+      targets:
+        SilentSiloUITests: [test]
+    test:
+      targets: [SilentSiloUITests]
+  SilentSiloLogicTests:
+    build:
+      targets:
+        SilentSiloLogicTests: [test]
+    test:
+      targets: [SilentSiloLogicTests]

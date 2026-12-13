@@ -192,6 +192,29 @@ export async function tapSystem(name, { optional = false, tries = 30 } = {}) {
   if (!optional) throw new Error(`no "${name}" on the system screen`);
 }
 
+/** Types the security key's PIN in Android's own dialog once it asks; with
+ * `optional`, gives up quietly after `tries` looks. */
+export async function keyPin(pin, { optional = false, tries = 60 } = {}) {
+  const tap = (node) =>
+    execFileSync(adb, ["shell", "input", "tap", String(node.x), String(node.y)]);
+  for (let i = 0; i < tries; i++) {
+    const nodes = systemNodes();
+    if (nodes.some((n) => n.text === "Security key PIN")) {
+      const settle = () => new Promise((done) => setTimeout(done, 700));
+      tap(nodes.find((n) => n.text === "PIN"));
+      await settle();
+      execFileSync(adb, ["shell", "input", "text", pin]);
+      await settle();
+      // The keyboard moved the dialog up: its button is read again.
+      tap(systemNodes().find((n) => n.id === "android:id/button1"));
+      return true;
+    }
+    await new Promise((done) => setTimeout(done, 500));
+  }
+  if (!optional) throw new Error("the security key PIN was not asked");
+  return false;
+}
+
 /** Puts a file in the phone's Downloads, for the system picker to offer. */
 export function pushDownload(local, name, folder = "Download") {
   execFileSync(adb, ["push", local, `/sdcard/${folder}/${name}`]);

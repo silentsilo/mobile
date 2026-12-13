@@ -115,6 +115,8 @@ pub fn run() {
             #[cfg(not(mobile))]
             commands::rehome_silos(&data);
             let handle = app.handle().clone();
+            #[cfg(feature = "e2e")]
+            e2e::note_panics(&handle);
             commands::restore_focus(&handle, &app.state::<silentsilo_app::AppState>());
             commands::spawn_auto_sync(handle);
             Ok(())

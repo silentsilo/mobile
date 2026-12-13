@@ -327,6 +327,8 @@ pub fn clear_clipboard(app: &AppHandle) {
 
 #[cfg_attr(not(mobile), allow(dead_code))]
 pub fn suspended(app: &AppHandle) {
+    #[cfg(feature = "e2e")]
+    crate::e2e::note(app, "suspended");
     let lock = app.state::<BackgroundLock>();
     lock.visible.store(false, Ordering::SeqCst);
     if lock.prompts.load(Ordering::SeqCst) > 0 {
@@ -699,6 +701,8 @@ pub fn opened_while_away(app: &AppHandle) {
 /// elapsed time is checked again before anything is shown.
 #[cfg_attr(not(mobile), allow(dead_code))]
 pub fn resumed(app: &AppHandle) {
+    #[cfg(feature = "e2e")]
+    crate::e2e::note(app, "resumed");
     let lock = app.state::<BackgroundLock>();
     app.state::<PassCancel>().back_on_screen();
     lock.generation.fetch_add(1, Ordering::SeqCst);

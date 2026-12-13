@@ -33,3 +33,37 @@ pub fn recording<R: tauri::Runtime>(
         handler(invoke)
     }
 }
+
+/// A line in `calls.txt` for something that is not a command: the app
+/// leaving or coming back, a step of a confirmation. Read with the calls.
+pub fn note<R: tauri::Runtime>(app: &tauri::AppHandle<R>, what: &str) {
+    use std::io::Write;
+    if let Ok(dir) = app.path().app_data_dir()
+        && let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("calls.txt"))
+    {
+        let _ = writeln!(file, "# {what}");
+    }
+}
+
+/// Every panic written to `calls.txt` too: a command that panics never
+/// answers, and the screen only spins.
+pub fn note_panics<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let Ok(dir) = app.path().app_data_dir() else {
+        return;
+    };
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        use std::io::Write;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("calls.txt"))
+        {
+            let _ = writeln!(file, "# panic: {info}");
+        }
+        previous(info);
+    }));
+}

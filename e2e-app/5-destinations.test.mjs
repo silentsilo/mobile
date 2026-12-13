@@ -71,7 +71,9 @@ test("a second destination is added, filled, and removed with its records kept",
     .getByRole("button", { name: "Remove" })
     .click();
   await toast(page, "Destination removed. Nothing there was deleted.");
-  // Neither in the list nor under earlier versions.
-  if ((await page.getByText(second).count()) !== 0) throw new Error(`${second} is still shown`);
+  // Neither in the list nor under earlier versions, once the sheet has gone.
+  await page.waitForFunction((name) => !document.body.innerText.includes(name), second, {
+    timeout: 10_000,
+  });
   if (recordsIn(second) !== filled) throw new Error(`records went from ${second}`);
 });
