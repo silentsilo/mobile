@@ -30,7 +30,9 @@ import { formatAppError } from "./shared/errors";
 import { t, useLocale, type Key } from "./i18n";
 import type { Bootstrap, CredentialType, FileEntry, PasswordEntry } from "./shared/types";
 import icon from "./assets/icon.svg";
-import { EmptyState, Notice, ToastProvider, useToast } from "./ui/chrome";
+import { EmptyState, Notice, Sheet, ToastProvider, useToast } from "./ui/chrome";
+import { RecoveryCodeInput } from "./ui/RecoveryCodeInput";
+import { isComplete } from "./shared/recoveryCode";
 import { RecoveryCodeKeeper } from "./ui/RecoveryCodeShow";
 import { SyncActivityProvider, useLeftOut, useSyncNow } from "./ui/syncActivity";
 import { useBackLayer } from "./ui/back";
@@ -453,6 +455,23 @@ function OpenSiloScreens({
   const wide = useWide();
   const leftOut = useLeftOut();
   const runSync = useSyncNow();
+  // Set up again here, with the recovery code, keeping what was not sent.
+  const [rejoining, setRejoining] = useState<"closed" | "open" | "busy">("closed");
+  const [rejoinCode, setRejoinCode] = useState("");
+  const rejoin = async () => {
+    setRejoining("busy");
+    try {
+      const kept = await api.rejoinHere(siloId, rejoinCode);
+      setRejoining("closed");
+      setRejoinCode("");
+      changed();
+      refreshSync();
+      toast(kept > 0 ? t("start.rejoined_kept", { count: kept }) : t("start.rejoined_nothing"));
+    } catch (e) {
+      setRejoining("open");
+      toast(formatAppError(e));
+    }
+  };
   // Back from another tab goes to Passwords first, then leaves the app.
   useBackLayer(tab !== "passwords", () => setTab("passwords"));
 
@@ -568,8 +587,35 @@ function OpenSiloScreens({
       {leftOut && (
         <Notice tone="warning" style={{ margin: "10px 16px 0" }}>
           <strong>{t("start.left_out_title")}</strong> {t("start.left_out_body")}
+          <span style={{ display: "flex", marginTop: 6 }}>
+            <button className="text-btn" onClick={() => setRejoining("open")}>
+              {t("start.rejoin_button")}
+            </button>
+          </span>
         </Notice>
       )}
+      <Sheet
+        open={rejoining !== "closed"}
+        onClose={() => rejoining !== "busy" && setRejoining("closed")}
+        title={t("start.rejoin_title")}
+      >
+        <p className="hint">{t("start.rejoin_hint")}</p>
+        <RecoveryCodeInput
+          value={rejoinCode}
+          onChange={setRejoinCode}
+          disabled={rejoining === "busy"}
+          autoFocus
+        />
+        <button
+          className="btn"
+          style={{ marginTop: 16 }}
+          aria-busy={rejoining === "busy"}
+          disabled={rejoining === "busy" || !isComplete(rejoinCode)}
+          onClick={() => void rejoin()}
+        >
+          {t("start.rejoin_confirm")}
+        </button>
+      </Sheet>
       {passwordNotice && (
         <Notice tone="warning" style={{ margin: "10px 16px 0" }}>
           {t(passwordNotice)}

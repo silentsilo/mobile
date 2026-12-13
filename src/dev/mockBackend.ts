@@ -301,6 +301,12 @@ const handlers: Record<string, Handler> = {
       has_password: flag("password"),
     };
   },
+  // Two changes made here kept across setting the silo up again.
+  vault_rejoin_here: async (args) => {
+    await wait(400);
+    if (normalized(args.code).length !== 32) throw "That recovery code does not open this silo.";
+    return 2;
+  },
   vault_join_with_recovery: async (args) => {
     await wait(900);
     if (normalized(args.code).length !== 32) throw "That recovery code does not open this silo.";

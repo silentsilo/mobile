@@ -287,6 +287,9 @@ export const api = {
 
   probeHostKey: (host: string, port: number) => invoke<string>("sftp_probe_host_key", { host, port }),
   previewJoin: (config: StoreConfigInput) => invoke<JoinPreview>("vault_preview_join", { config }),
+  /** Sets the open silo up again where it is after its key was replaced
+   * elsewhere, keeping what this phone had not sent. How many changes were kept. */
+  rejoinHere: (siloId: string, code: string) => invoke<number>("vault_rejoin_here", { siloId, code }),
   joinWithRecovery: (config: StoreConfigInput, code: string, name: string) =>
     invoke<VaultMeta>("vault_join_with_recovery", { config, code, name, location: null }),
   joinWithSecurityKey: (config: StoreConfigInput, name: string) =>

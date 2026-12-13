@@ -133,6 +133,7 @@ pub fn run() {
             commands::sftp_probe_host_key,
             commands::vault_preview_join,
             commands::vault_join_with_recovery,
+            commands::vault_rejoin_here,
             commands::device_key_enroll,
             commands::device_key_renew,
             commands::phone_key_state,

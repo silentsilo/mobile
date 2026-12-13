@@ -5531,8 +5531,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-app"
-version = "1.14.1"
-source = "git+https://github.com/silentsilo/core?tag=v1.14.1#67f0de7de121148635e6fdf5d8ea1e19c7fdf559"
+version = "1.15.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.15.0#aad51efcc49bb6bd1e78d34563c6bb155e3c486d"
 dependencies = [
  "hex",
  "serde",
@@ -5550,8 +5550,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-audit"
-version = "1.14.1"
-source = "git+https://github.com/silentsilo/core?tag=v1.14.1#67f0de7de121148635e6fdf5d8ea1e19c7fdf559"
+version = "1.15.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.15.0#aad51efcc49bb6bd1e78d34563c6bb155e3c486d"
 dependencies = [
  "blake3",
  "hex",
@@ -5583,8 +5583,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-cloud"
-version = "1.14.1"
-source = "git+https://github.com/silentsilo/core?tag=v1.14.1#67f0de7de121148635e6fdf5d8ea1e19c7fdf559"
+version = "1.15.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.15.0#aad51efcc49bb6bd1e78d34563c6bb155e3c486d"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5604,8 +5604,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-core"
-version = "1.14.1"
-source = "git+https://github.com/silentsilo/core?tag=v1.14.1#67f0de7de121148635e6fdf5d8ea1e19c7fdf559"
+version = "1.15.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.15.0#aad51efcc49bb6bd1e78d34563c6bb155e3c486d"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5614,8 +5614,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-crypto"
-version = "1.14.1"
-source = "git+https://github.com/silentsilo/core?tag=v1.14.1#67f0de7de121148635e6fdf5d8ea1e19c7fdf559"
+version = "1.15.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.15.0#aad51efcc49bb6bd1e78d34563c6bb155e3c486d"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm 0.10.3",
@@ -5633,8 +5633,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-fido"
-version = "1.14.1"
-source = "git+https://github.com/silentsilo/core?tag=v1.14.1#67f0de7de121148635e6fdf5d8ea1e19c7fdf559"
+version = "1.15.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.15.0#aad51efcc49bb6bd1e78d34563c6bb155e3c486d"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -5693,8 +5693,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-s3"
-version = "1.14.1"
-source = "git+https://github.com/silentsilo/core?tag=v1.14.1#67f0de7de121148635e6fdf5d8ea1e19c7fdf559"
+version = "1.15.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.15.0#aad51efcc49bb6bd1e78d34563c6bb155e3c486d"
 dependencies = [
  "aws-credential-types",
  "aws-sdk-s3",
@@ -5712,8 +5712,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-store"
-version = "1.14.1"
-source = "git+https://github.com/silentsilo/core?tag=v1.14.1#67f0de7de121148635e6fdf5d8ea1e19c7fdf559"
+version = "1.15.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.15.0#aad51efcc49bb6bd1e78d34563c6bb155e3c486d"
 dependencies = [
  "async-trait",
  "objc2-foundation",
@@ -5735,8 +5735,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-sync"
-version = "1.14.1"
-source = "git+https://github.com/silentsilo/core?tag=v1.14.1#67f0de7de121148635e6fdf5d8ea1e19c7fdf559"
+version = "1.15.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.15.0#aad51efcc49bb6bd1e78d34563c6bb155e3c486d"
 dependencies = [
  "blake3",
  "hex",
@@ -5757,8 +5757,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-vault"
-version = "1.14.1"
-source = "git+https://github.com/silentsilo/core?tag=v1.14.1#67f0de7de121148635e6fdf5d8ea1e19c7fdf559"
+version = "1.15.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.15.0#aad51efcc49bb6bd1e78d34563c6bb155e3c486d"
 dependencies = [
  "aes-gcm 0.10.3",
  "argon2 0.5.3",
@@ -5788,8 +5788,8 @@ dependencies = [
 
 [[package]]
 name = "silentsilo-vfs"
-version = "1.14.1"
-source = "git+https://github.com/silentsilo/core?tag=v1.14.1#67f0de7de121148635e6fdf5d8ea1e19c7fdf559"
+version = "1.15.0"
+source = "git+https://github.com/silentsilo/core?tag=v1.15.0#aad51efcc49bb6bd1e78d34563c6bb155e3c486d"
 dependencies = [
  "base64 0.22.1",
  "blake3",

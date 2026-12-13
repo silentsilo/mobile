@@ -250,6 +250,81 @@ pub async fn vault_join_with_recovery(
     Ok(meta)
 }
 
+/// Sets the open silo up again where it is, after its key was replaced on
+/// another device, keeping what this phone had not sent (core's
+/// `flows::rejoin_in_place`). The phone's own key cannot have been kept by
+/// a desktop that replaced the key, so the recovery code opens it. Returns
+/// how many unsent changes were kept. Before this the phone said to remove
+/// the silo and set it up again, which threw that work away.
+#[tauri::command]
+pub async fn vault_rejoin_here(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    silo_id: String,
+    code: String,
+) -> Result<usize, String> {
+    let id = Uuid::parse_str(&silo_id).map_err(|e| e.to_string())?;
+    let entry = load_registry(&app_data(&app)?)
+        .silos
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| "That silo is not on this phone.".to_string())?;
+    let targets = silentsilo_app::Host::targets(&host(&app), id);
+    let target = targets
+        .iter()
+        .find(|t| t.role.allows_delete())
+        .or_else(|| targets.first())
+        .ok_or_else(|| "This silo has no backup storage configured.".to_string())?;
+    let store = target.config.open().map_err(|e| e.to_string())?;
+
+    let code = zeroize::Zeroizing::new(code);
+    let join = flows::recovery_join_begin(&*store, &code).await?;
+    if join.vault_id != id {
+        return Err("That backup storage holds another silo.".into());
+    }
+    let device_secret = zeroize::Zeroizing::new(
+        silentsilo_vault::load_credentials(id)
+            .map_err(|e| e.to_string())?
+            .device_secret
+            .clone(),
+    );
+
+    // No pass while the silo is replaced under it.
+    let mut held = false;
+    for _ in 0..50 {
+        if state.try_hold_silo(id) {
+            held = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    if !held {
+        return Err("A sync of this silo is still running. Try again in a moment.".into());
+    }
+    let outcome = async {
+        let unsent = {
+            let sessions = state.sessions.lock().map_err(|e| e.to_string())?;
+            let session = sessions
+                .get(&id)
+                .ok_or_else(|| "Unlock the silo first.".to_string())?;
+            flows::unsent_before_rejoin(session)?
+        };
+        state.close_session(&host(&app), id)?;
+        let (session, kept) =
+            flows::rejoin_in_place(unsent, &*store, &join, entry.path.clone(), &device_secret)
+                .await?;
+        silentsilo_vault::write_marker(&entry.path, id).map_err(|e| e.to_string())?;
+        state.open_session(&host(&app), id, session)?;
+        Ok::<usize, String>(kept)
+    }
+    .await;
+    state.release_silo_hold(id);
+    let kept = outcome?;
+    wake_sync(&app, [id]);
+    crate::audit::set_unlocked_with_code(&state, id);
+    Ok(kept)
+}
+
 /// Everything after the recovery code or a security key opened the silo:
 /// this phone's folder, credentials and storage settings, the silo created
 /// and filled from storage, and opened. A join that fails part way leaves
