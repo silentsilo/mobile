@@ -59,3 +59,6 @@ qrcode = { version = "0.14", default-features = false }
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+# Test builds of the real app on an emulator: every command answered is
+# written to calls.txt. Debug builds only.
+e2e = []

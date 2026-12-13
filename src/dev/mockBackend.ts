@@ -11,7 +11,7 @@ type Handler = (args: Record<string, unknown>) => unknown;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const params = new URLSearchParams(location.search);
 const scenario = params.get("mock") ?? import.meta.env.VITE_MOCK_SCENARIO ?? "";
-/** `?sync=` `replaced`, `rejoin`, `skipped` or `failed`: how a pass ends. */
+/** `?sync=` `replaced`, `rejoin`, `skipped`, `failed` or `behind`: how a pass ends. */
 const syncOutcome = params.get("sync") ?? "";
 /** `?syncStep=` milliseconds between progress reports, to watch one go by. */
 const syncStepMs = Number(params.get("syncStep") ?? 250);
@@ -72,7 +72,7 @@ async function runMockSyncPass() {
     ops_fetched: 0,
     blobs_uploaded: MOCK_UPLOADS.length,
     blobs_failed: syncOutcome === "failed" ? 2 : 0,
-    needs_rebuild: false,
+    needs_rebuild: syncOutcome === "behind",
     needs_rejoin: syncOutcome === "rejoin",
     key_material_replaced: syncOutcome === "replaced",
     skipped: syncOutcome === "skipped",
@@ -185,6 +185,9 @@ let entries: PasswordEntry[] = [
   entry("e7", "Revolut", "+40 7xx xxx xxx", "https://revolut.com", { category: "Banking", favorite: true, attachments: [{ blob_id: "b1", name: "card.pdf", size_bytes: 1200, blob_key: "" }] }),
 ];
 
+// A cloud sign-in in progress, which Cancel stops.
+let signInStop: (() => void) | null = null;
+
 // A security key "arrives" 2 s after it is asked for, unless cancelled.
 let keyWait: ((reason: string) => void) | null = null;
 const keyTouch = () =>
@@ -225,6 +228,109 @@ const flag = (name: string) => new URLSearchParams(location.search).has(name);
 // &invalidated: the phone's key was retired by a fingerprint change.
 let keyInvalidated = flag("invalidated");
 
+// The Silo tab's settings, so a change shows after the screen reads it again.
+// The unlock password as Keys last set or removed it (`?password` starts with one).
+let passwordOn = flag("password");
+let passwordSince: number | null = passwordOn ? 1_769_000_000 : null;
+// Autofill and passkeys, turned on "in Android's settings" by the button that opens them.
+const services = { autofill: false, passkeys: false };
+// `?protected`: Home router asks for the fingerprint before a change.
+if (flag("protected")) entries = entries.map((e) => (e.id === "e3" ? { ...e, require_reauth: true } : e));
+const devices = [
+  { id: "d1", label: null as string | null, system_name: PHONE_NAME, platform: onIPhone ? "iOS 18" : "Android 15", is_this_device: true, operations: 40, last_change_at: Date.now() - 60_000 },
+  { id: "d2", label: "Office PC" as string | null, system_name: "DESKTOP-7Q", platform: "Windows 11 Pro", is_this_device: false, operations: 900, last_change_at: Date.now() - 86_400_000 },
+];
+type MockCopy = { id: string; label: string; config: Record<string, unknown>; lastSuccess: number; archive: boolean };
+let copies: MockCopy[] = [
+  {
+    id: "11111111-1111-1111-1111-111111111111",
+    label: "",
+    config: { kind: "sftp", host: "nas.example.com", port: 22, username: "alex", path: "/backups/silo" },
+    lastSuccess: Math.floor(Date.now() / 1000) - 600,
+    archive: false,
+  },
+  {
+    id: "22222222-2222-2222-2222-222222222222",
+    label: "",
+    config: { kind: "google-drive", account: "sam@gmail.com", folder: "Silo" },
+    lastSuccess: Math.floor(Date.now() / 1000) - 3600,
+    archive: false,
+  },
+];
+// A destination as the list shows it: what was typed, without its secrets.
+const copyView = (config: unknown) => {
+  const shown = { ...(config as Record<string, unknown>) };
+  for (const secret of ["password", "secretAccessKey", "auth", "signIn"]) delete shown[secret];
+  return shown;
+};
+// A fill in progress, which Stop ends the way the Rust side does.
+let fillStop: (() => void) | null = null;
+// A phone with no key of its own confirms with the unlock password: the
+// backend emits `password-confirm` and waits; "wrong" asks again.
+let passwordAnswer: ((password: string | null) => void) | null = null;
+let nextAsk = 1;
+async function confirmWithPassword(action: string) {
+  if (phoneKey || !passwordOn) return;
+  for (let retry = false; ; retry = true) {
+    const id = nextAsk++;
+    const given = await new Promise<string | null>((resolve) => {
+      passwordAnswer = resolve;
+      emit("password-confirm", { id, retry, action });
+    });
+    passwordAnswer = null;
+    if (given !== "wrong") emit("password-confirm-done", id);
+    if (given === null) throw "Cancelled.";
+    if (given !== "wrong") return;
+  }
+}
+
+// The silo's files and folders, so an add, rename, move or trash shows in the list.
+type MockFolder = ReturnType<typeof folder>;
+type MockFile = ReturnType<typeof file>;
+let tree: (MockFolder | MockFile)[] = [
+  folder("f1", "Documents", "/Documents"),
+  folder("f2", "Photos", "/Photos"),
+  folder("f3", "Taxes 2025", "/Taxes 2025"),
+  file("g1", "car-insurance.jpg", 2_400_000, "image/jpeg", 1756857600),
+  file("g2", "lease-agreement.pdf", 880_000, "application/pdf", 1755129600),
+  file("g3", "passport-scan.pdf", 1_200_000, "application/pdf", 1751414400),
+];
+let binned: { item: MockFolder | MockFile; original_path: string }[] = [];
+const parentOf = (item: MockFolder | MockFile) => ("parent_id" in item ? item.parent_id : item.folder_id);
+const pathOf = (id: string): string => {
+  const f = tree.find((i) => i.id === id && i.kind === "folder");
+  return id === ROOT || !f ? "" : `${pathOf(parentOf(f))}/${f.name}`;
+};
+const withPath = (item: MockFolder | MockFile) => ("parent_id" in item ? { ...item, path: pathOf(item.id) } : item);
+const changeItem = (id: unknown, change: Partial<MockFolder & MockFile>) => {
+  tree = tree.map((i) => (i.id === id ? { ...i, ...change, updated_at: Math.floor(Date.now() / 1000) } : i));
+  const changed = tree.find((i) => i.id === id);
+  return changed ? withPath(changed) : changed;
+};
+const binItem = (id: unknown) => {
+  const item = tree.find((i) => i.id === id);
+  if (!item) return;
+  binned = [{ item, original_path: pathOf(parentOf(item)) || "/" }, ...binned];
+  tree = tree.filter((i) => i.id !== id);
+};
+const unbinItem = (id: unknown) => {
+  const back = binned.find((b) => b.item.id === id);
+  if (back) tree = [...tree, back.item];
+  binned = binned.filter((b) => b.item.id !== id);
+  return back?.item ?? {};
+};
+const addFile = (name: string, size: number, mime: string, folderId: unknown) => {
+  const added = { ...file(crypto.randomUUID(), name, size, mime, Math.floor(Date.now() / 1000)), folder_id: String(folderId) };
+  tree = [...tree, added];
+  return added;
+};
+// `?leftphotos`: a camera photo the phone closed the app on, still in the cache.
+let leftPhotos = flag("leftphotos") ? ["/cache/camera/left-1.jpg"] : [];
+// `?shared`: a file another app shared, offered until it is saved, sent or declined.
+let sharedWaiting = flag("shared")
+  ? [{ uri: "content://mock/shared/boarding-pass.pdf", name: "boarding-pass.pdf", size: 64_000, mimeType: "application/pdf" }]
+  : [];
+
 const handlers: Record<string, Handler> = {
   device_check: async () => {
     await wait(300);
@@ -251,9 +357,11 @@ const handlers: Record<string, Handler> = {
     platform_authenticator: true,
     portable_enrolled: false,
     platform_enrolled: phoneKey,
-    keyless: false,
+    // `&keyless` (with `&nophonekey`): a silo made here and left before its first key.
+    keyless: flag("keyless") && !phoneKey,
     password_set: flag("password"),
-    backup_sender: false,
+    // `?sender`: Phone backup is set up, so shared files can go in locked.
+    backup_sender: flag("sender"),
     silo: joined ? { ...silo, unlocked } : null,
   }),
   // `?password` models a silo that also has an unlock password; any password
@@ -266,9 +374,20 @@ const handlers: Record<string, Handler> = {
     unlocked = true;
     return { vault_id: silo.id, created_at: 1700049600, revision: 42 };
   },
+  vault_join_with_password: async (args) => {
+    await wait(600);
+    if (String(args.password ?? "") === "wrong") {
+      throw "That password does not open this silo.\u001ferr.password_wrong";
+    }
+    joined = true;
+    unlocked = true;
+    phoneKey = false;
+    silo.name = String(args.name || "Personal");
+    return meta();
+  },
   password_status: () => ({
-    set: flag("password"),
-    created_at: flag("password") ? 1_769_000_000 : null,
+    set: passwordOn,
+    created_at: passwordSince,
     removable: phoneKey,
     phone_key: phoneKey,
   }),
@@ -282,10 +401,19 @@ const handlers: Record<string, Handler> = {
   },
   password_set: async () => {
     await wait(600);
+    passwordOn = true;
+    passwordSince = Math.floor(Date.now() / 1000);
     return null;
   },
-  password_remove: () => null,
-  password_confirm_answer: () => null,
+  password_remove: () => {
+    passwordOn = false;
+    passwordSince = null;
+    return null;
+  },
+  password_confirm_answer: (args) => {
+    passwordAnswer?.((args.password as string | null) ?? null);
+    return null;
+  },
 
   sftp_probe_host_key: async () => {
     await wait(500);
@@ -332,6 +460,11 @@ const handlers: Record<string, Handler> = {
     silo.name = String(args.name || "Personal");
     return meta();
   },
+  silo_resume_new: async () => {
+    await wait(300);
+    unlocked = true;
+    return meta();
+  },
   recovery_create: async () => {
     await wait(400);
     return "K7M2-9QXA-R4TD-8VBN-3HJW-6PZC-1YFE-5GSL";
@@ -343,27 +476,14 @@ const handlers: Record<string, Handler> = {
   // A sign-in "in the browser" after a short wait.
   cloud_providers: () => ["onedrive", "dropbox", "google-drive"],
   icloud_status: () => ({ supported: onIPhone, found: onIPhone, folders: onIPhone ? ["Silo"] : [] }),
-  backup_targets_list: () => [
-    {
-      id: "11111111-1111-1111-1111-111111111111",
-      label: "",
-      config: { kind: "sftp", host: "nas.example.com", port: 22, username: "alex", path: "/backups/silo" },
-      lastSuccess: Math.floor(Date.now() / 1000) - 600,
-      archive: false,
-    },
-    {
-      id: "22222222-2222-2222-2222-222222222222",
-      label: "",
-      config: { kind: "google-drive", account: "sam@gmail.com", folder: "Silo" },
-      lastSuccess: Math.floor(Date.now() / 1000) - 3600,
-      archive: false,
-    },
-  ],
-  backup_target_add: async () => {
+  backup_targets_list: () => copies,
+  backup_target_add: async (args) => {
     await wait(700);
+    copies = [...copies, { id: crypto.randomUUID(), label: "", config: copyView(args.config), lastSuccess: 0, archive: Boolean(args.archive) }];
   },
-  backup_target_update: async () => {
+  backup_target_update: async (args) => {
     await wait(700);
+    copies = copies.map((c) => (c.id === args.id ? { ...c, config: copyView(args.config), archive: Boolean(args.archive) } : c));
   },
   // `?islands` shows the warning for devices with no destination in common.
   backup_islands: () =>
@@ -373,17 +493,33 @@ const handlers: Record<string, Handler> = {
           { name: "Laptop", thisDevice: false, copies: ["22222222-2222-2222-2222-222222222222"] },
         ]
       : null,
-  backup_target_remove: async () => {
+  backup_target_remove: async (args) => {
     await wait(300);
+    copies = copies.filter((c) => c.id !== args.id);
   },
   backup_target_fill: async () => {
-    await wait(1500);
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, 1500);
+      fillStop = () => {
+        clearTimeout(timer);
+        reject("Stopped.");
+      };
+    }).finally(() => {
+      fillStop = null;
+    });
     return 42;
   },
-  backup_target_fill_stop: async () => {},
-  files_left_photos: async () => [],
-  files_discard_left_photos: async () => {},
-  files_discard_shared: async () => {},
+  backup_target_fill_stop: async () => {
+    fillStop?.();
+  },
+  files_left_photos: async () => leftPhotos,
+  files_discard_left_photos: async () => {
+    leftPhotos = [];
+  },
+  files_discard_shared: async (args) => {
+    const uris = args.uris as string[];
+    sharedWaiting = sharedWaiting.filter((f) => !uris.includes(f.uri));
+  },
   password_open_attachment: async () => {
     await wait(800);
     return true;
@@ -394,16 +530,27 @@ const handlers: Record<string, Handler> = {
     return { blob_id: crypto.randomUUID(), name: file.name, size_bytes: file.size, blob_key: "" };
   },
   password_delete_attachment: async () => {},
-  vault_set_favorite: async () => {},
-  vault_list_favorites: async () => [],
-  vault_list_devices: async () => [
-    { id: "d1", label: null, system_name: PHONE_NAME, platform: onIPhone ? "iOS 18" : "Android 15", is_this_device: true, operations: 40, last_change_at: Date.now() - 60_000 },
-    { id: "d2", label: "Office PC", system_name: "DESKTOP-7Q", platform: "Windows 11 Pro", is_this_device: false, operations: 900, last_change_at: Date.now() - 86_400_000 },
-  ],
-  vault_set_device_label: async () => {},
-  pwned_range: async () => {
+  vault_set_favorite: async (args) => {
+    tree = tree.map((i) => (i.id === args.id ? { ...i, favorite: Boolean(args.favorite) } : i));
+  },
+  vault_list_favorites: async () =>
+    tree.filter((i) => i.favorite).map((i) => ({ ...withPath(i), folder_path: pathOf(parentOf(i)) || "/" })),
+  vault_list_devices: async () => devices,
+  vault_set_device_label: async (args) => {
+    const named = devices.find((d) => d.id === args.deviceId);
+    if (named) named.label = String(args.label) || null;
+  },
+  // `?pwned`: every password in the silo is in a breach, seen 3861 times.
+  pwned_range: async (args) => {
     await wait(150);
-    return "";
+    if (!flag("pwned")) return "";
+    const lines: string[] = [];
+    for (const e of entries) {
+      const digest = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(e.password));
+      const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+      if (hex.startsWith(String(args.prefix))) lines.push(`${hex.slice(5)}:3861`);
+    }
+    return [...new Set(lines)].join("\n");
   },
   audit_read: async () => {
     await wait(500);
@@ -426,7 +573,16 @@ const handlers: Record<string, Handler> = {
     };
   },
   cloud_sign_in: async (args) => {
-    await wait(900);
+    // Cancel stops it the way the Rust side does.
+    const stopped = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), 900);
+      signInStop = () => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+    });
+    signInStop = null;
+    if (stopped) throw "The sign-in was stopped.";
     return {
       id: "5b0f3a2e-9c1d-4e8f-a7b6-2d4c6e8f0a1b",
       account: {
@@ -437,7 +593,11 @@ const handlers: Record<string, Handler> = {
       },
     };
   },
-  cloud_cancel_sign_in: () => null,
+  cloud_cancel_sign_in: () => {
+    signInStop?.();
+    return null;
+  },
+  cloud_discard_sign_in: () => null,
   cloud_list_silos: async () => {
     await wait(400);
     return ["Silo"];
@@ -456,7 +616,10 @@ const handlers: Record<string, Handler> = {
 
   // ?mock=locked&invalidated acts like a phone whose fingerprints changed.
   phone_key_state: () => ({ enrolled: phoneKey, usable: phoneKey && !keyInvalidated, invalidated: keyInvalidated }),
-  vault_reverify: async () => null,
+  vault_reverify: async () => {
+    await confirmWithPassword("entry");
+    return null;
+  },
   vault_unlock: async () => {
     await wait(700);
     if (keyInvalidated) {
@@ -524,71 +687,101 @@ const handlers: Record<string, Handler> = {
   },
 
   vault_root_folder: () => ({ id: ROOT, parent_id: null, name: "root", path: "/", created_at: 0, updated_at: 0, favorite: false }),
-  vault_list_folder: (args) =>
-    String(args.folderId) === ROOT
-      ? [
-          folder("f1", "Documents", "/Documents"),
-          folder("f2", "Photos", "/Photos"),
-          folder("f3", "Taxes 2025", "/Taxes 2025"),
-          file("g1", "car-insurance.jpg", 2_400_000, "image/jpeg", 1756857600),
-          file("g2", "lease-agreement.pdf", 880_000, "application/pdf", 1755129600),
-          file("g3", "passport-scan.pdf", 1_200_000, "application/pdf", 1751414400),
-        ]
-      : [],
+  vault_list_folder: (args) => tree.filter((i) => parentOf(i) === String(args.folderId)).map(withPath),
 
   sync_status: () => ({ configured: true, pending_ops: 0, archive_targets: 0 }),
   sync_now: () => runMockSyncPass(),
 
   fido_list_keys: () => keys,
-  fido_remove_key: (args) => {
+  fido_remove_key: async (args) => {
+    await confirmWithPassword("key");
     keys = keys.filter((k) => k.credential_id !== args.credentialId);
     return { withheld: [] };
   },
   recovery_status: () => ({ enabled: true, created_at: 1769000000 }),
   backup_status: () => backup,
   backup_configure: async (args) => {
-    await wait(400);
+    // `?slowBackup`: a save long enough to make another change during it.
+    await wait(flag("slowBackup") ? 2000 : 400);
     const settings = args.settings as Record<string, boolean>;
     backup = { ...backup, ...settings, vaultId: settings.photos || settings.contacts ? silo.id : "", photosAllowed: true, contactsAllowed: true };
     return backup;
   },
   files_pick: () => [{ uri: "content://mock/1", name: "Scan.pdf", size: 120000, mimeType: "application/pdf" }],
-  files_take_shared: () => [],
+  files_take_shared: () => sharedWaiting,
   app_busy: () => null,
-  files_take_photo: () => null,
-  vault_import_offered: async () => {
-    await wait(300);
-    return {};
+  // Downloads then builds, as `join-progress` reports it; the screens reload on `vault-changed`.
+  vault_rebuild: async () => {
+    for (const fetched of [0, 40, 80]) {
+      emit("join-progress", { fetched, total: 80, building: false });
+      await wait(250);
+    }
+    emit("join-progress", { fetched: 0, total: 0, building: true });
+    await wait(400);
+    emit("vault-changed", null);
+    return 12;
   },
-  vault_create_folder: (args) => ({ id: crypto.randomUUID(), name: args.name }),
-  share_to_inbox: async () => {
-    await wait(300);
+  // The phone's browser, here a new tab; only SilentSilo's own pages, as in the Rust side.
+  app_open_link: (args) => {
+    const url = String(args.url);
+    if (!url.startsWith("https://github.com/silentsilo/") && !url.startsWith("https://silentsilo.com/")) {
+      throw "Only SilentSilo's own pages open from here.";
+    }
+    window.open(url, "_blank", "noopener");
   },
-  vault_rename_file: (args) => ({ id: args.fileId, name: args.newName }),
-  vault_move_file: (args) => ({ id: args.fileId }),
-  vault_move_folder: (args) => ({ id: args.folderId }),
+  // The camera hands back a frame, already in the app's cache.
+  files_take_photo: () => "/cache/camera/photo-1.jpg",
+  vault_import_offered: async (args) => {
+    await wait(300);
+    const offered = args.file as { uri: string; name: string; size: number; mimeType?: string };
+    sharedWaiting = sharedWaiting.filter((f) => f.uri !== offered.uri);
+    return addFile(offered.name, offered.size, offered.mimeType ?? "", args.folderId);
+  },
+  vault_import_photo: async (args) => {
+    await wait(300);
+    leftPhotos = leftPhotos.filter((p) => p !== args.path);
+    return addFile(String(args.name), 2_100_000, "image/jpeg", args.folderId);
+  },
+  vault_create_folder: (args) => {
+    const made = { ...folder(crypto.randomUUID(), String(args.name), ""), parent_id: String(args.parentId) };
+    tree = [...tree, made];
+    return withPath(made);
+  },
+  share_to_inbox: async (args) => {
+    await wait(300);
+    sharedWaiting = sharedWaiting.filter((f) => f.uri !== (args.file as { uri: string }).uri);
+  },
+  vault_rename_file: (args) => changeItem(args.fileId, { name: String(args.newName) }),
+  vault_move_file: (args) => changeItem(args.fileId, { folder_id: String(args.folderId) }),
+  vault_move_folder: (args) => changeItem(args.folderId, { parent_id: String(args.parentId) }),
   vault_list_all_folders: () => [
     { id: ROOT, parent_id: null, name: "root", path: "/", created_at: 0, updated_at: 0, favorite: false },
-    folder("f1", "Documents", "/Documents"),
-    folder("f2", "Photos", "/Photos"),
-    folder("f3", "Taxes 2025", "/Taxes 2025"),
+    ...tree.filter((i) => i.kind === "folder").map(withPath),
   ],
   vault_search: (args) =>
     [file("g1", "car-insurance.jpg", 2_400_000, "image/jpeg", 1756857600), file("g2", "lease-agreement.pdf", 880_000, "application/pdf", 1755129600)]
       .filter((f) => f.name.includes(String(args.query).toLowerCase()))
       .map((f) => ({ ...f, folder_path: "/Documents" })),
-  vault_rename_folder: (args) => ({ id: args.folderId, name: args.newName }),
-  vault_trash_file: () => undefined,
-  vault_trash_folder: () => undefined,
-  vault_list_trash: () => [],
-  vault_restore_file: () => ({}),
-  vault_restore_folder: () => ({}),
-  vault_purge_trash: () => 0,
+  vault_rename_folder: (args) => changeItem(args.folderId, { name: String(args.newName) }),
+  vault_trash_file: (args) => binItem(args.fileId),
+  vault_trash_folder: (args) => binItem(args.folderId),
+  vault_list_trash: () => binned.map((b) => ({ ...b.item, original_path: b.original_path })),
+  vault_restore_file: (args) => unbinItem(args.fileId),
+  vault_restore_folder: (args) => unbinItem(args.folderId),
+  // No ids: everything the screen listed, `shown`.
+  vault_purge_trash: (args) => {
+    const ids = args.ids as string[];
+    const gone = ids.length ? ids : ((args.shown as string[] | undefined) ?? binned.map((b) => b.item.id));
+    const before = binned.length;
+    binned = binned.filter((b) => !gone.includes(b.item.id));
+    return before - binned.length;
+  },
   silo_list: () => silos.map((s) => ({ id: s.id, name: s.name, active: s.id === silo.id, unlocked: s.id === silo.id && unlocked })),
   // A large file coming down from storage before another app gets it.
   file_on_phone: async (args) => args.fileId !== "g3",
   file_open_with: async () => {
     await wait(2500);
+    return true;
   },
   // Every file has two earlier versions, one from another device.
   file_versions: (args) => {
@@ -615,14 +808,25 @@ const handlers: Record<string, Handler> = {
   silo_switch: (args) => {
     silo = silos.find((s) => s.id === args.siloId) ?? silo;
   },
-  silo_remove: () => undefined,
+  // The next silo comes to the front; with none left, the phone starts over.
+  silo_remove: (args) => {
+    const at = silos.findIndex((s) => s.id === args.siloId);
+    if (at >= 0) silos.splice(at, 1);
+    if (silo.id !== args.siloId) return;
+    if (silos[0]) silo = silos[0];
+    else joined = false;
+  },
   device_name: () => (onIPhone ? "iPhone" : "Pixel 10 Pro"),
   app_theme_set: () => undefined,
   haptic: () => undefined,
-  autofill_status: () => ({ supported: true, enabled: false }),
-  autofill_enable: () => undefined,
-  passkeys_status: () => ({ supported: !onIPhone, enabled: false }),
-  passkeys_enable: () => undefined,
+  autofill_status: () => ({ supported: true, enabled: services.autofill }),
+  autofill_enable: () => {
+    services.autofill = true;
+  },
+  passkeys_status: () => ({ supported: !onIPhone, enabled: services.passkeys }),
+  passkeys_enable: () => {
+    services.passkeys = true;
+  },
   backup_waiting: () => (backup.photos || backup.contacts ? 3 : null),
   backup_media_folders: () => [
     { id: "1", name: "Camera", photos: 41200, videos: 1320, bytes: 230 * 1024 ** 3 },

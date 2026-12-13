@@ -313,7 +313,7 @@ pub async fn backup_configure(
     settings: BackupSettings,
 ) -> Result<BackupStatus, String> {
     if !settings.photos && !settings.videos && !settings.contacts {
-        return backup_disable(app, state).await;
+        return backup_disable(app).await;
     }
     let silo = crate::commands::active_silo(&state)?;
     let kek = {
@@ -497,12 +497,7 @@ pub async fn move_sender_to_key(
 /// Stops backup and forgets the signing key. The sender record is removed
 /// from storage when storage answers; if it does not, the record stays
 /// harmless, because the key that could sign for it is gone.
-#[tauri::command]
-pub async fn backup_disable(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<BackupStatus, String> {
-    let _ = state;
+async fn backup_disable(app: AppHandle) -> Result<BackupStatus, String> {
     stop(&app).await
 }
 

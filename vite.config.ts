@@ -19,6 +19,8 @@ export default defineConfig({
     strictPort: true,
     host: host || false,
     hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
+    // A cargo build locks files under these, which stops the watcher.
+    watch: { ignored: ["**/src-tauri/**", "**/target/**", "**/test-results*/**"] },
   },
   // Only Tauri's build facts, never TAURI_SIGNING_*: a variable matching the
   // prefix can end up in the bundle.

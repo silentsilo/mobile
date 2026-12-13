@@ -2009,4 +2009,15 @@ export const errors = {
     "pt-BR": "Este silo não tem outro destino de backup para preencher.",
     pl: "Ten silos nie ma innego miejsca, z którego można wypełnić.",
   },
+  "err.rejoin_other_silo": {
+    note: "Error message from the app's backend, shown when setting a silo up again in place: the backup storage it was given holds a different silo.",
+    en: "That backup storage holds another silo.",
+    ro: "Această stocare pentru backup conține alt siloz.",
+    de: "Dieser Sicherungsspeicher enthält ein anderes Silo.",
+    fr: "Ce stockage de sauvegarde contient un autre silo.",
+    es: "Ese almacenamiento de copias contiene otro silo.",
+    it: "Questo spazio di backup contiene un altro silo.",
+    "pt-BR": "Esse armazenamento de backup contém outro silo.",
+    pl: "Ten magazyn kopii zawiera inny silos.",
+  },
 } satisfies Screen;

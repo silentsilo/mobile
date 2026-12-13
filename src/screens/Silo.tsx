@@ -13,7 +13,7 @@ import { applyTheme, readTheme, type ThemeChoice } from "../ui/theme";
 import { SiloHeader } from "./Passwords";
 import { announceSilo } from "./SiloSwitcher";
 import { haptic } from "../ui/haptics";
-import { describeProgress, useBehind, useLeftOut, useSyncNow, useSyncProgress, useSyncRunning, useSyncTrouble } from "../ui/syncActivity";
+import { describeProgress, useBehind, useLeftOut, useRebuilt, useSyncNow, useSyncProgress, useSyncRunning, useSyncTrouble } from "../ui/syncActivity";
 import { syncSay } from "../ui/syncSay";
 import { isIOS } from "../ui/platform";
 
@@ -98,6 +98,7 @@ export function Silo({
   const progress = useSyncProgress();
   const runSync = useSyncNow();
   const behindNow = useBehind();
+  const rebuilt = useRebuilt();
   const [behindSaid, setBehindSaid] = useState(false);
   const behind = behindNow || behindSaid;
   const [rebuilding, setRebuilding] = useState<string | null>(null);
@@ -163,6 +164,7 @@ export function Silo({
     try {
       await api.rebuild();
       setBehindSaid(false);
+      rebuilt();
       toast(t("silo.behind_done"));
       onSynced();
     } catch (e) {

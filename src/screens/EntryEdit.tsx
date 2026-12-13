@@ -8,7 +8,7 @@ import { DEFAULT_TOTP_ALGORITHM, DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_PERIOD, gener
 import type { CredentialType, CustomField, PasswordAttachment, PasswordCategory, PasswordEntry } from "../shared/types";
 import { formatBytes } from "../shared/format";
 import { useBackLayer } from "../ui/back";
-import { Field, Notice, Sheet } from "../ui/chrome";
+import { Field, FieldGroup, Notice, Sheet } from "../ui/chrome";
 import { GeneratorSheet } from "../ui/GeneratorSheet";
 import { QrScanner } from "../ui/QrScanner";
 import { haptic } from "../ui/haptics";
@@ -424,7 +424,7 @@ export function EntryEdit({
         </Field>
           </>
         )}
-        <Field label={t("pw.field_custom_fields")}>
+        <FieldGroup label={t("pw.field_custom_fields")}>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {fields.map((field, i) => {
               const update = (change: Partial<CustomField>) =>
@@ -463,13 +463,13 @@ export function EntryEdit({
               {t("pw.custom_add")}
             </button>
           </div>
-        </Field>
+        </FieldGroup>
         <Field label={t("pw.field_notes")}>
           <div className="input">
             <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={type === "note" ? undefined : t("pw.optional")} rows={type === "note" ? 8 : undefined} />
           </div>
         </Field>
-        <Field label={t("pw.attachments")}>
+        <FieldGroup label={t("pw.attachments")}>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {attachments.length > 0 && (
               <div className="panel">
@@ -492,14 +492,14 @@ export function EntryEdit({
               {attaching ? t("pw.attaching", { name: attaching }) : t("pw.attach_file")}
             </button>
           </div>
-        </Field>
-        <Field label={t("pw.field_protection")}>
+        </FieldGroup>
+        <FieldGroup label={t("pw.field_protection")}>
           <label className="check-label" style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
             <input type="checkbox" checked={reauth} onChange={(e) => setReauth(e.target.checked)} />
             <span>{t(asksPassword ? "pw.reauth_option_password" : "pw.reauth_option_phone")}</span>
           </label>
           <p className="hint small">{t("pw.reauth_hint")}</p>
-        </Field>
+        </FieldGroup>
         <div className="spacer" />
         {entry && (
           <button className="btn danger" onClick={() => setConfirmDelete(true)} disabled={busy}>

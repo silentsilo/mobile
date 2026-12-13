@@ -1,5 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
+// PW_PORT lets two runs share the machine.
+const port = Number(process.env.PW_PORT ?? 1425);
+
 /**
  * Flow tests over the browser build of the frontend, against the mock
  * backend (`?mock=…`). No Tauri, no phone, no real silo: what these prove is
@@ -14,7 +17,7 @@ export default defineConfig({
   retries: 0,
   reporter: [["list"]],
   use: {
-    baseURL: "http://localhost:1425",
+    baseURL: `http://localhost:${port}`,
     // A common Android phone; the app switches to the wide layout from 840 px.
     viewport: { width: 412, height: 915 },
     hasTouch: true,
@@ -26,8 +29,8 @@ export default defineConfig({
   // Its own port: desktop's dev server also sits on 1420, and reusing it
   // would run these flows against the wrong app.
   webServer: {
-    command: "npm run dev -- --port 1425",
-    port: 1425,
+    command: `npm run dev -- --port ${port} --strictPort`,
+    port,
     reuseExistingServer: false,
   },
 });

@@ -38,6 +38,10 @@ export function PhoneBackup({ onBack }: { onBack: () => void }) {
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
+  // Changes made while one still saves: applied after it, never dropped.
+  const queued = useRef<Partial<BackupSettings> | null>(null);
+  const latest = useRef(status);
+  latest.current = status;
   const [error, setError] = useState<string | null>(null);
   // Turning photos or videos on asks whether to send what is already there.
   const [askExisting, setAskExisting] = useState<"photos" | "videos" | null>(null);
@@ -76,33 +80,45 @@ export function PhoneBackup({ onBack }: { onBack: () => void }) {
     };
   }, [load]);
 
-  const apply = async (change: Partial<BackupSettings>) => {
-    if (!status || busy) return;
+  const apply = async (change: Partial<BackupSettings>): Promise<void> => {
+    const now = latest.current;
+    if (!now) return;
+    if (saving.current) {
+      queued.current = { ...queued.current, ...change };
+      setStatus((s) => s && { ...s, ...change });
+      return;
+    }
     const settings = {
-      photos: status.photos,
-      videos: status.videos,
-      folders: status.folders,
-      contacts: status.contacts,
-      wifiOnly: status.wifiOnly,
-      chargingOnly: status.chargingOnly,
-      remind: status.remind,
+      photos: now.photos,
+      videos: now.videos,
+      folders: now.folders,
+      contacts: now.contacts,
+      wifiOnly: now.wifiOnly,
+      chargingOnly: now.chargingOnly,
+      remind: now.remind,
       includeExisting: false,
       ...change,
     };
     // The switch moves now; the phone may take a few seconds to reach storage.
-    setStatus({ ...status, ...settings });
+    setStatus({ ...now, ...settings });
     saving.current = true;
     setBusy(true);
     setError(null);
     try {
-      setStatus(await api.configureBackup(settings));
+      // Read by a queued change before the next render.
+      latest.current = await api.configureBackup(settings);
+      setStatus(latest.current);
     } catch (e) {
       setError(formatAppError(e));
+      queued.current = null;
       load();
     } finally {
       saving.current = false;
       setBusy(false);
     }
+    const next = queued.current;
+    queued.current = null;
+    if (next) return apply(next);
   };
 
   const readFolders = async () => {

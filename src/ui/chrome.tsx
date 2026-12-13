@@ -75,6 +75,22 @@ export function Field({ label, error, errorId, children }: { label: string; erro
   );
 }
 
+/** A field of several controls (buttons, a list): a group named by its
+ * title, since a label would give its name to the first button inside. */
+export function FieldGroup({ label, children }: { label: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div className="field" role="group" aria-labelledby={id}>
+      <div className="field">
+        <span className="label" id={id}>
+          {label}
+        </span>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /** The reason a field is not accepted, under it, announced when it appears. */
 export function FieldError({ id, children }: { id?: string; children: ReactNode }) {
   return (

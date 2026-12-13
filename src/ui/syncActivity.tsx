@@ -42,6 +42,8 @@ type Activity = {
   now: number;
   leftOut: boolean;
   behind: boolean;
+  /** A rebuild from storage worked: the phone is no longer behind. */
+  rebuilt: () => void;
   begin: () => void;
   settle: () => void;
 };
@@ -55,6 +57,7 @@ const SyncActivity = createContext<Activity>({
   now: 0,
   leftOut: false,
   behind: false,
+  rebuilt: nothing,
   begin: nothing,
   settle: nothing,
 });
@@ -69,6 +72,7 @@ export const useSyncRunning = () => useContext(SyncActivity).running;
 export const useLeftOut = () => useContext(SyncActivity).leftOut;
 /** This phone fell behind a compaction and needs rebuilding from storage. */
 export const useBehind = () => useContext(SyncActivity).behind;
+export const useRebuilt = () => useContext(SyncActivity).rebuilt;
 
 /** What a status line says of the last pass when something needs saying, or null. */
 export function useSyncTrouble(): string | null {
@@ -241,6 +245,13 @@ export function SyncActivityProvider({
     return () => window.clearInterval(timer);
   }, [counting]);
 
+  // The rebuild reports no pass, so the last one would keep saying "Not
+  // syncing" until the next.
+  const rebuilt = useCallback(() => {
+    setBehind(false);
+    setLast((l) => (l?.report.needs_rebuild ? { ...l, report: { ...l.report, needs_rebuild: false } } : l));
+  }, []);
+
   const begin = useCallback(() => {
     pressed.current += 1;
     setRunning(true);
@@ -254,8 +265,8 @@ export function SyncActivityProvider({
   }, []);
 
   const value = useMemo<Activity>(
-    () => ({ progress, running, last: last?.report ?? null, lastAt: last?.at ?? 0, now, leftOut, behind, begin, settle }),
-    [progress, running, last, now, leftOut, behind, begin, settle],
+    () => ({ progress, running, last: last?.report ?? null, lastAt: last?.at ?? 0, now, leftOut, behind, rebuilt, begin, settle }),
+    [progress, running, last, now, leftOut, behind, rebuilt, begin, settle],
   );
 
   return <SyncActivity.Provider value={value}>{children}</SyncActivity.Provider>;
