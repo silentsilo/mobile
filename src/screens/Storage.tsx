@@ -324,7 +324,8 @@ export function Storage({ onBack }: { onBack: () => void }) {
           </>
         )}
 
-        {copies && !editing && <EarlierVersions />}
+        {/* Read again when a destination comes or goes: each has its own line. */}
+        {copies && !editing && <EarlierVersions key={copies.map((c) => c.id).join()} />}
 
         {adding && (
           <>

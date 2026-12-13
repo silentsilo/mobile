@@ -798,7 +798,15 @@ const handlers: Record<string, Handler> = {
     return true;
   },
   file_version_restore: () => undefined,
-  versions_settings: () => ({ max_age_days: versionsAge, kept: versionsKept, bytes_per_copy: [["Home NAS", 18_400_000]] }),
+  // One line per destination, so a removed one leaves the list as it does in the app.
+  versions_settings: () => ({
+    max_age_days: versionsAge,
+    kept: versionsKept,
+    bytes_per_copy: copies.map((c) => [
+      String(c.config.account ?? c.config.url ?? `${c.config.username}@${c.config.host}`),
+      18_400_000,
+    ]),
+  }),
   versions_set_max_age: (args) => {
     versionsAge = (args.maxAgeDays as number | null) ?? null;
   },

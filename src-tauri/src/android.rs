@@ -37,6 +37,11 @@ pub extern "system" fn Java_com_silentsilo_mobile_Native_init(
         return;
     };
     silentsilo_vault::set_work_base(PathBuf::from(&data_dir).join("work"));
+    // The TMPDIR Java sets is not the one Rust reads here: temp files went to
+    // /data/local/tmp, which an app cannot write, and filling a new backup
+    // destination failed. The app's cache, as Context.getCacheDir() names it.
+    // SAFETY: once, from Native.start, before the app's own threads start.
+    unsafe { std::env::set_var("TMPDIR", PathBuf::from(&data_dir).join("cache")) };
     // Here too: the backup job starts the process without the app, and then
     // OneDrive, Dropbox and Google Drive refused to open.
     silentsilo_vault::install_cloud();

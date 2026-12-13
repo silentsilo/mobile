@@ -67,12 +67,24 @@ export async function restart(device) {
   return launch();
 }
 
-/** A finger on the emulator's sensor, once the prompt is up. */
+/** A finger on the emulator's sensor, once Android's prompt is up: under
+ * load the prompt can come seconds late, and a touch before it is lost. */
 export async function finger(page) {
-  await page.waitForTimeout(1500);
-  execFileSync(adb, ["emu", "finger", "touch", "1"]);
-  await page.waitForTimeout(500);
-  execFileSync(adb, ["emu", "finger", "remove", "1"]);
+  const prompt = () => systemNodes().some((n) => n.id.endsWith(":id/biometric_icon"));
+  for (let i = 0; !prompt(); i++) {
+    if (i > 60) throw new Error("no fingerprint prompt");
+    await page.waitForTimeout(500);
+  }
+  for (let touch = 0; touch < 3; touch++) {
+    execFileSync(adb, ["emu", "finger", "touch", "1"]);
+    await page.waitForTimeout(500);
+    execFileSync(adb, ["emu", "finger", "remove", "1"]);
+    for (let i = 0; i < 10; i++) {
+      await page.waitForTimeout(500);
+      if (!prompt()) return;
+    }
+  }
+  throw new Error("the fingerprint prompt stayed up");
 }
 
 export const click = (page, name) =>
@@ -89,12 +101,12 @@ export const sees = (page, text) =>
   page.getByText(text, { exact: false }).first().waitFor({ state: "visible" });
 
 /** The S3 form, filled for the storage above, then saved. */
-export async function fillStorage(page, save) {
+export async function fillStorage(page, save, folder = storage.folder) {
   await click(page, "S3 bucket");
   await fill(page, "Endpoint", storage.endpoint);
   await fill(page, "Region", storage.region);
   await fill(page, "Bucket", storage.bucket);
-  await fill(page, "Folder in the bucket (optional)", storage.folder);
+  await fill(page, "Folder in the bucket (optional)", folder);
   await fill(page, "Access key ID", storage.user);
   await fill(page, "Secret access key", storage.secret);
   await page
@@ -145,23 +157,31 @@ export async function joinWithCode(page) {
 
 /** Android's own screens (the file picker), read and tapped over adb. */
 function systemNodes() {
-  execFileSync(adb, ["shell", "uiautomator", "dump", "/sdcard/e2e-ui.xml"]);
-  const xml = execFileSync(adb, ["exec-out", "cat", "/sdcard/e2e-ui.xml"], { encoding: "utf8" });
+  // A dump fails now and then while the screen is still moving: nothing seen.
+  let xml;
+  try {
+    execFileSync(adb, ["shell", "uiautomator", "dump", "/sdcard/e2e-ui.xml"], { stdio: "pipe" });
+    xml = execFileSync(adb, ["exec-out", "cat", "/sdcard/e2e-ui.xml"], { encoding: "utf8" });
+  } catch {
+    return [];
+  }
   return [...xml.matchAll(/<node [^>]*>/g)].map(([node]) => {
     const attr = (name) => node.match(new RegExp(`${name}="([^"]*)"`))?.[1] ?? "";
     const [x1, y1, x2, y2] = attr("bounds").match(/\d+/g).map(Number);
     return {
       text: attr("text"),
       label: attr("content-desc"),
+      id: attr("resource-id"),
       x: (x1 + x2) >> 1,
       y: (y1 + y2) >> 1,
     };
   });
 }
 
-/** Taps the system node whose text or description is `name`, once it shows. */
-export async function tapSystem(name) {
-  for (let i = 0; i < 30; i++) {
+/** Taps the system node whose text or description is `name`, once it shows;
+ * with `optional`, gives up quietly after `tries` looks. */
+export async function tapSystem(name, { optional = false, tries = 30 } = {}) {
+  for (let i = 0; i < tries; i++) {
     const node = systemNodes().find((n) => n.text === name || n.label === name);
     if (node) {
       execFileSync(adb, ["shell", "input", "tap", String(node.x), String(node.y)]);
@@ -169,12 +189,12 @@ export async function tapSystem(name) {
     }
     await new Promise((done) => setTimeout(done, 500));
   }
-  throw new Error(`no "${name}" on the system screen`);
+  if (!optional) throw new Error(`no "${name}" on the system screen`);
 }
 
 /** Puts a file in the phone's Downloads, for the system picker to offer. */
-export function pushDownload(local, name) {
-  execFileSync(adb, ["push", local, `/sdcard/Download/${name}`]);
+export function pushDownload(local, name, folder = "Download") {
+  execFileSync(adb, ["push", local, `/sdcard/${folder}/${name}`]);
   // The picker lists what the media index holds, which a push does not update.
   execFileSync(adb, [
     "shell",

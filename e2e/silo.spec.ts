@@ -329,7 +329,7 @@ test.describe("backup destinations", () => {
     await page.getByLabel("Password", { exact: true }).fill("dav-password");
     await page.getByRole("button", { name: "Add this destination" }).click();
     await expect(toast(page)).toContainText("Destination added. Syncing now.");
-    await expect(page.getByText("https://dav.example.com/silo")).toBeVisible();
+    await expect(page.locator(".row", { hasText: "https://dav.example.com/silo" })).toBeVisible();
   }
 
   test("adding a destination and filling it now", async ({ page }) => {
@@ -369,7 +369,7 @@ test.describe("backup destinations", () => {
       .getByRole("button", { name: "They match, continue" })
       .click();
     await expect(toast(page)).toContainText("Saved. Syncing now.");
-    await expect(page.getByText("sam@nas.example.com")).toBeVisible();
+    await expect(page.locator(".row", { hasText: "sam@nas.example.com" })).toBeVisible();
     await expect(page.getByText("alex@nas.example.com")).toHaveCount(0);
   });
 
@@ -382,7 +382,7 @@ test.describe("backup destinations", () => {
     await sheet.getByRole("button", { name: "Remove" }).click();
     await expect(toast(page)).toContainText("Destination removed. Nothing there was deleted.");
     await expect(page.getByText(/sam@gmail\.com/)).toHaveCount(0);
-    await expect(page.getByText("alex@nas.example.com")).toBeVisible();
+    await expect(page.locator(".row", { hasText: "alex@nas.example.com" })).toBeVisible();
   });
 
   test("earlier versions keep the count and the age chosen", async ({ page }) => {
