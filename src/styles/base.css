@@ -578,6 +578,12 @@ a {
   animation: sheet-in var(--dur-3) var(--ease-out);
 }
 
+/* The sheet scrolls; its parts keep their height. A panel shrank instead,
+   and on a small screen the last rows were cut off out of reach. */
+.sheet > * {
+  flex-shrink: 0;
+}
+
 .sheet:focus {
   outline: none;
 }
@@ -1455,6 +1461,11 @@ input[type="checkbox"] {
   background: var(--accent-solid);
   border-color: var(--accent-solid);
   color: var(--on-accent);
+}
+
+/* 0.7 read at 4.2:1 on the accent, under AA. */
+.chip[aria-selected="true"] .chip-count {
+  opacity: 0.85;
 }
 
 .chip-count {

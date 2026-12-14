@@ -442,7 +442,7 @@ export function Files({
         <SiloHeader siloName={siloName} sync={sync} />
       )}
       <div style={{ display: "flex", gap: 8, padding: "0 16px 10px" }}>
-        <div className="input" style={{ flex: 1 }}>
+        <div className="input" style={{ flex: 1, minWidth: 0 }}>
           <Search size={20} color="var(--text-dim)" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("files.search")} aria-label={t("files.search")} autoCapitalize="none" autoCorrect="off" />
         </div>
