@@ -122,9 +122,31 @@ impl KeyError {
     }
 }
 
+/// Runs `f` against a security key on a worker thread.
+async fn with_key<T: Send + 'static>(
+    app: &AppHandle,
+    f: impl FnOnce(&mut dyn Ctap) -> Result<T, CtapError> + Send + 'static,
+) -> Result<T, KeyError> {
+    // An emulator has no NFC and no USB port: the e2e build's key is core's
+    // software one, the same key on every phone of a run.
+    #[cfg(feature = "e2e")]
+    {
+        let _ = app;
+        tauri::async_runtime::spawn_blocking(move || {
+            f(&mut silentsilo_fido::ctap2::soft_key::SoftKey::fixed())
+        })
+        .await
+        .map_err(|e| KeyError::Other(e.to_string()))?
+        .map_err(|error| KeyError::Key { error, usb: false })
+    }
+    #[cfg(not(feature = "e2e"))]
+    with_phone_key(app, f).await
+}
+
 /// Waits until a key is on the phone, runs `f` against it on a worker
 /// thread, and lets the key go whatever happened.
-async fn with_key<T: Send + 'static>(
+#[cfg(not(feature = "e2e"))]
+async fn with_phone_key<T: Send + 'static>(
     app: &AppHandle,
     f: impl FnOnce(&mut dyn Ctap) -> Result<T, CtapError> + Send + 'static,
 ) -> Result<T, KeyError> {
@@ -154,6 +176,7 @@ async fn with_key<T: Send + 'static>(
 }
 
 #[cfg(target_os = "android")]
+#[cfg_attr(feature = "e2e", allow(dead_code))]
 fn run<T>(
     usb: bool,
     f: impl FnOnce(&mut dyn Ctap) -> Result<T, CtapError>,
@@ -167,6 +190,7 @@ fn run<T>(
 
 /// NFC only: a key in the Lightning or USB-C port needs Yubico's SDK.
 #[cfg(target_os = "ios")]
+#[cfg_attr(feature = "e2e", allow(dead_code))]
 fn run<T>(
     usb: bool,
     f: impl FnOnce(&mut dyn Ctap) -> Result<T, CtapError>,
@@ -217,6 +241,7 @@ fn ios_call(command: &str, args: &serde_json::Value) -> Result<serde_json::Value
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg_attr(feature = "e2e", allow(dead_code))]
 fn run<T>(
     _usb: bool,
     _f: impl FnOnce(&mut dyn Ctap) -> Result<T, CtapError>,
